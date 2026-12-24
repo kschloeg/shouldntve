@@ -27,7 +27,7 @@ export default function MainPage() {
   const [editLastName, setEditLastName] = React.useState('');
   const [editPhone, setEditPhone] = React.useState('');
   const [triggeringSports, setTriggeringSports] = React.useState(false);
-  const { subject } = useAuth();
+  const { subject, isAdmin } = useAuth();
   const showSnackbar = useSnackbar();
 
   console.log('Rendering MainPage with users:', { users, loading, subject });
@@ -128,14 +128,16 @@ export default function MainPage() {
           }}
         >
           <Typography variant="h4">Users</Typography>
-          <Button
-            variant="contained"
-            color="primary"
-            onClick={triggerSportsScores}
-            disabled={triggeringSports}
-          >
-            {triggeringSports ? 'Sending...' : 'Send MN Sports Scores'}
-          </Button>
+          {isAdmin && (
+            <Button
+              variant="contained"
+              color="primary"
+              onClick={triggerSportsScores}
+              disabled={triggeringSports}
+            >
+              {triggeringSports ? 'Sending...' : 'Send MN Sports Scores'}
+            </Button>
+          )}
         </Box>
         {loading || !subject ? (
           <Box sx={{ display: 'flex', justifyContent: 'center', mt: 4 }}>

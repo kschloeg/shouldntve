@@ -4,18 +4,19 @@ import { PredictionStore } from '../services/predictionStore';
 import { PredictionComparer } from '../services/predictionComparer';
 import { corsHeadersFromOrigin, getRequestOrigin } from '../../utils/cors';
 import { requireAuth } from '../../utils/authHelpers';
+import { claimQuota } from '../../utils/quota';
+import { canManage } from '../../utils/access';
 
 /**
  * POST /psychic/predict
  *
- * Submits a psychic prediction (text and/or sketch) and compares it
+ * Submits a psychic prediction and compares it
  * with the two pictures to determine if there's a match.
  *
  * Request body:
  * {
  *   "predictionId": "pred_123...",
- *   "predictionText": "I see a blue ocean with waves...",
- *   "predictionSketchUrl": "https://..." // optional
+ *   "predictionText": "I see a blue ocean with waves..."
  * }
  */
 const VERSION = '1.0.4'; // Increment this with each deploy
@@ -49,13 +50,15 @@ export const handler = async (
       };
     }
 
-    if (!request.predictionText && !request.predictionSketchUrl) {
+    if (
+      typeof request.predictionText !== 'string' ||
+      !request.predictionText ||
+      request.predictionText.length > 2000
+    ) {
       return {
         statusCode: 400,
         headers: corsHeadersFromOrigin(origin, 'application/json'),
-        body: JSON.stringify({
-          error: 'At least one of predictionText or predictionSketchUrl is required',
-        }),
+        body: JSON.stringify({ error: 'predictionText is required (2000 characters at most)' }),
       };
     }
 
@@ -81,6 +84,14 @@ export const handler = async (
       };
     }
 
+    if (!(await claimQuota(process.env.TABLE_NAME || '', auth.subject, 'ai'))) {
+      return {
+        statusCode: 429,
+        headers: corsHeadersFromOrigin(origin, 'application/json'),
+        body: JSON.stringify({ error: 'Daily limit reached, try again tomorrow' }),
+      };
+    }
+
     // Compare the prediction with the pictures
     console.log('[postPsychicPredict] Creating PredictionComparer...');
     const comparer = new PredictionComparer();
@@ -88,7 +99,6 @@ export const handler = async (
     console.log('[postPsychicPredict] Calling comparePrediction...');
     const comparisonResult = await comparer.comparePrediction(
       request.predictionText,
-      request.predictionSketchUrl,
       prediction.picture1,
       prediction.picture2
     );
@@ -118,7 +128,6 @@ export const handler = async (
     await store.updatePredictionGuess(
       request.predictionId,
       request.predictionText,
-      request.predictionSketchUrl,
       matchedTeam,
       confidenceScore,
       reasoning,
@@ -132,10 +141,19 @@ export const handler = async (
     const updatedPrediction = await store.getPrediction(request.predictionId);
 
     // Remove picture data to prevent psychic from seeing pictures
-    const { picture1, picture2, ...predictionWithoutPictures } = updatedPrediction!;
+    const {
+      picture1,
+      picture2,
+      team1PictureId,
+      createdBy,
+      ...predictionWithoutPictures
+    } = updatedPrediction!;
 
     const response: PredictionResponse = {
-      prediction: predictionWithoutPictures as any,
+      prediction: {
+        ...predictionWithoutPictures,
+        canManage: canManage(auth.subject, updatedPrediction!),
+      } as any,
     };
 
     console.log('[postPsychicPredict] Sending response:', JSON.stringify(response, null, 2));

@@ -3,11 +3,13 @@ import { PredictionResponse } from '../types/psychic';
 import { PredictionStore } from '../services/predictionStore';
 import { corsHeadersFromOrigin, getRequestOrigin } from '../../utils/cors';
 import { requireAuth } from '../../utils/authHelpers';
+import { canManage } from '../../utils/access';
 
 /**
  * GET /psychic/{predictionId}
  *
- * Retrieves a specific psychic prediction by ID.
+ * Retrieves a prediction by ID. Anyone signed in who has the ID (the shared
+ * link) can read it, but only its creator can see the hidden pictures.
  */
 export const handler = async (
   event: APIGatewayProxyEvent
@@ -41,61 +43,26 @@ export const handler = async (
       };
     }
 
-    // Check if caller wants to see pictures (optional, reduces test validity)
-    const includePictures = event.queryStringParameters?.includePictures === 'true';
+    const manager = canManage(auth.subject, prediction);
+    const { picture1, picture2, team1PictureId, createdBy, ...safe } =
+      prediction;
 
-    // Before revealing, hide the pictures to prevent psychic from seeing them
-    if (prediction.status === 'created' || prediction.status === 'prediction_made') {
-      if (includePictures) {
-        // Include pictures if explicitly requested
-        const { team1PictureId, ...safePrediction } = prediction;
-        const response: PredictionResponse = {
-          prediction: safePrediction as any,
-        };
-        return {
-          statusCode: 200,
-          headers: corsHeadersFromOrigin(origin, 'application/json'),
-          body: JSON.stringify(response),
-        };
-      } else {
-        // By default, hide pictures
-        const { picture1, picture2, team1PictureId, ...safePrediction } = prediction;
-        const response: PredictionResponse = {
-          prediction: safePrediction as any,
-        };
-        return {
-          statusCode: 200,
-          headers: corsHeadersFromOrigin(origin, 'application/json'),
-          body: JSON.stringify(response),
-        };
-      }
-    }
-
-    // After reveal, only return the revealed picture
+    let view: object = safe;
     if (prediction.status === 'revealed') {
-      const revealedPicture = prediction.revealedPictureId === prediction.picture1.id
-        ? prediction.picture1
-        : prediction.picture2;
-
-      const { picture1, picture2, ...predictionWithoutBothPictures } = prediction;
-
-      const response: PredictionResponse = {
-        prediction: {
-          ...predictionWithoutBothPictures,
-          revealedPicture,
-        } as any,
-      };
-
-      return {
-        statusCode: 200,
-        headers: corsHeadersFromOrigin(origin, 'application/json'),
-        body: JSON.stringify(response),
-      };
+      // After reveal, only return the revealed picture
+      const revealedPicture =
+        prediction.revealedPictureId === picture1.id ? picture1 : picture2;
+      view = { ...safe, team1PictureId, revealedPicture };
+    } else if (
+      manager &&
+      event.queryStringParameters?.includePictures === 'true'
+    ) {
+      // Only the creator can peek: anyone else with the link stays blind.
+      view = { ...safe, picture1, picture2, team1PictureId };
     }
 
-    // Fallback for other statuses (shouldn't happen)
     const response: PredictionResponse = {
-      prediction,
+      prediction: { ...view, canManage: manager } as any,
     };
 
     return {

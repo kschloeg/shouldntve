@@ -3,6 +3,8 @@ import { PredictionStore } from '../services/predictionStore';
 import { PredictionComparer } from '../services/predictionComparer';
 import { corsHeadersFromOrigin, getRequestOrigin } from '../../utils/cors';
 import { requireAuth } from '../../utils/authHelpers';
+import { claimQuota } from '../../utils/quota';
+import { canManage } from '../../utils/access';
 
 /**
  * POST /psychic/{predictionId}/test
@@ -47,11 +49,15 @@ export const handler = async (
 
     const request = JSON.parse(event.body);
 
-    if (!request.predictionText) {
+    if (
+      typeof request.predictionText !== 'string' ||
+      !request.predictionText ||
+      request.predictionText.length > 2000
+    ) {
       return {
         statusCode: 400,
         headers: corsHeadersFromOrigin(origin, 'application/json'),
-        body: JSON.stringify({ error: 'predictionText is required' }),
+        body: JSON.stringify({ error: 'predictionText is required (2000 characters at most)' }),
       };
     }
 
@@ -67,6 +73,22 @@ export const handler = async (
       };
     }
 
+    if (!canManage(auth.subject, prediction)) {
+      return {
+        statusCode: 403,
+        headers: corsHeadersFromOrigin(origin, 'application/json'),
+        body: JSON.stringify({ error: 'Only the creator can test this prediction' }),
+      };
+    }
+
+    if (!(await claimQuota(process.env.TABLE_NAME || '', auth.subject, 'ai'))) {
+      return {
+        statusCode: 429,
+        headers: corsHeadersFromOrigin(origin, 'application/json'),
+        body: JSON.stringify({ error: 'Daily limit reached, try again tomorrow' }),
+      };
+    }
+
     // Compare the prediction with the pictures
     console.log('[postPsychicTest] Creating PredictionComparer...');
     const comparer = new PredictionComparer();
@@ -74,7 +96,6 @@ export const handler = async (
     console.log('[postPsychicTest] Calling comparePrediction...');
     const comparisonResult = await comparer.comparePrediction(
       request.predictionText,
-      undefined,
       prediction.picture1,
       prediction.picture2
     );

@@ -21,7 +21,6 @@ This system tests psychic prediction abilities using a controlled double-blind p
    - The psychic (without seeing the pictures) describes the picture they will be shown
    - The psychic can provide:
      - Text description
-     - A sketch/drawing (uploaded image)
      - Both
    - The system uses Claude AI to compare the prediction against both pictures
    - If the prediction significantly matches one picture over the other, that picture's team is returned
@@ -100,8 +99,7 @@ Submits the psychic's prediction and gets comparison result.
 ```json
 {
   "predictionId": "pred_1234567890_abc123",
-  "predictionText": "I see mountains with warm orange and red colors, like a sunset. There's a sense of height and elevation.",
-  "predictionSketchUrl": "https://..." // optional
+  "predictionText": "I see mountains with warm orange and red colors, like a sunset. There's a sense of height and elevation."
 }
 ```
 
@@ -182,16 +180,14 @@ Debug endpoint for testing the AI comparison on an existing prediction.
 
 ### When Asked to Compare Predictions
 
-If an LLM session needs to compare a psychic's description/sketch with pictures:
+If an LLM session needs to compare a psychic's description with pictures:
 
 1. **Read the prediction data** to get:
    - The psychic's text description
-   - The sketch URL (if provided)
    - The two picture URLs and descriptions
 
 2. **Use Claude's vision capabilities** to:
    - View both pictures
-   - View the sketch (if provided)
    - Analyze the text description
    - Compare all elements
 
@@ -247,7 +243,6 @@ import { PredictionComparer } from './services/predictionComparer';
 const comparer = new PredictionComparer();
 const result = await comparer.comparePrediction(
   "I see a mountain with sunset colors",
-  undefined, // no sketch
   picture1,
   picture2
 );
@@ -266,7 +261,6 @@ console.log(result);
 
 1. **Picture History**: Track used pictures to avoid reusing them in subsequent predictions
 2. **Better Dissimilarity Checking**: Use AI to compare semantic similarity of images
-3. **Sketch Upload**: Implement direct sketch upload functionality in frontend
 4. **Statistics**: Track success rate of predictions over time
 5. **Multiple Psychics**: Support multiple users making predictions on the same event
 

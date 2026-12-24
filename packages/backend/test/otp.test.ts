@@ -221,6 +221,16 @@ test('bad input is a 400, not a crash', async () => {
   expect((await guess('x', '123456')).statusCode).toBe(400);
 });
 
+test('another site cannot complete a sign-in', async () => {
+  const { id, code } = await newChallenge();
+  const res = await verify({
+    body: JSON.stringify({ challengeId: id, code }),
+    headers: { origin: 'https://evil.example' },
+  });
+  expect(res.statusCode).toBe(403);
+  expect((await guess(id, code)).statusCode).toBe(200);
+});
+
 test('CORS never echoes the caller origin', async () => {
   const res = await verify({
     body: '{}',

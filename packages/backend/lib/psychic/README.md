@@ -95,8 +95,7 @@ Submits the psychic's prediction.
 ```json
 {
   "predictionId": "pred_1234567890_abc123",
-  "predictionText": "I see mountains with orange sunset colors...",
-  "predictionSketchUrl": "https://..." // optional
+  "predictionText": "I see mountains with orange sunset colors..."
 }
 ```
 
@@ -215,7 +214,6 @@ The system uses a DynamoDB table `PsychicPredictionsTable` with the following st
 - `picture1`, `picture2`: Picture objects with URLs and metadata
 - `team1PictureId`: ID of picture assigned to team1 (hidden until reveal)
 - `predictionText`: Psychic's text description
-- `predictionSketchUrl`: Optional sketch URL
 - `matchedTeam`: Team that matched the prediction (if any)
 - `confidenceScore`: AI confidence score (0-100)
 - `reasoning`: AI explanation of why the prediction matched or didn't match
@@ -244,7 +242,7 @@ If pictures are too similar, the system automatically fetches new ones (up to 10
 
 The `PredictionComparer` service uses Claude AI to:
 
-1. **Analyze the prediction**: Review text description and optional sketch
+1. **Analyze the prediction**: Review text description
 2. **View both pictures**: Download and encode images for vision analysis
 3. **Compare elements**: Look for specific matches (colors, objects, composition, mood)
 4. **Apply strict criteria**: Generic descriptions don't count as matches
@@ -346,7 +344,6 @@ import { PredictionComparer } from './services/predictionComparer';
 const comparer = new PredictionComparer();
 const result = await comparer.comparePrediction(
   "I see a mountain with sunset colors and warm tones",
-  undefined, // no sketch
   picture1,
   picture2
 );
@@ -364,7 +361,6 @@ console.log(result);
 ## Future Enhancements
 
 - [ ] Track used pictures to avoid reusing them
-- [ ] Support sketch upload directly in the UI
 - [ ] Add statistics page showing success rate over time
 - [ ] Support multiple users making predictions on the same event
 - [ ] Add ability to share predictions with others

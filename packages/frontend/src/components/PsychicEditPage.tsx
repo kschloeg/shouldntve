@@ -58,7 +58,7 @@ export default function PsychicEditPage() {
       setLoadingPrediction(true);
       try {
         const response = await apiFetch(
-          `${import.meta.env.VITE_API_URL}/psychic/${id}`,
+          `${import.meta.env.VITE_API_URL}/psychic/${id}?includePictures=true`,
           {
             method: 'GET',
           }
@@ -131,6 +131,18 @@ export default function PsychicEditPage() {
         <Box sx={{ display: 'flex', justifyContent: 'center', p: 3 }}>
           <CircularProgress />
         </Box>
+      </Layout>
+    );
+  }
+
+  // No pictures: not the creator, or the prediction was already revealed.
+  if (prediction && !(prediction.picture1 && prediction.picture2)) {
+    return (
+      <Layout>
+        <Typography variant="h6">This prediction can't be tested</Typography>
+        <Button onClick={() => navigate('/psychic')} sx={{ mt: 2 }}>
+          Back to Predictions
+        </Button>
       </Layout>
     );
   }

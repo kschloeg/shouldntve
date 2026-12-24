@@ -3,6 +3,7 @@ import { RevealPredictionRequest, PredictionResponse } from '../types/psychic';
 import { PredictionStore } from '../services/predictionStore';
 import { corsHeadersFromOrigin, getRequestOrigin } from '../../utils/cors';
 import { requireAuth } from '../../utils/authHelpers';
+import { canManage } from '../../utils/access';
 
 /**
  * POST /psychic/reveal
@@ -56,6 +57,14 @@ export const handler = async (
       };
     }
 
+    if (!canManage(auth.subject, prediction)) {
+      return {
+        statusCode: 403,
+        headers: corsHeadersFromOrigin(origin, 'application/json'),
+        body: JSON.stringify({ error: 'Only the creator can reveal this prediction' }),
+      };
+    }
+
     // Validate that the winning team is one of the two teams
     if (request.winningTeam !== prediction.team1 && request.winningTeam !== prediction.team2) {
       return {
@@ -88,12 +97,14 @@ export const handler = async (
       ? updatedPrediction!.picture1
       : updatedPrediction!.picture2;
 
-    const { picture1, picture2, ...predictionWithoutBothPictures } = updatedPrediction!;
+    const { picture1, picture2, createdBy, ...predictionWithoutBothPictures } =
+      updatedPrediction!;
 
     const response: PredictionResponse = {
       prediction: {
         ...predictionWithoutBothPictures,
         revealedPicture,
+        canManage: true,
       } as any,
     };
 

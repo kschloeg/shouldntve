@@ -144,6 +144,7 @@ export class BackendStack extends cdk.Stack {
         entry: join(__dirname, 'functions', 'getProtected.ts'),
         handler: 'handler',
         environment: {
+          ADMIN_EMAILS: process.env.ADMIN_EMAILS || '',
           JWT_SECRET_ARN: jwtSecret.secretArn,
           FRONTEND_ORIGIN: frontendOrigin,
         },
@@ -455,6 +456,7 @@ export class BackendStack extends cdk.Stack {
         entry: join(__dirname, 'sports', 'functions', 'postSportsScoresTrigger.ts'),
         handler: 'handler',
         environment: {
+          ADMIN_EMAILS: process.env.ADMIN_EMAILS || '',
           JWT_SECRET_ARN: jwtSecret.secretArn,
           FRONTEND_ORIGIN: frontendOrigin,
           SPORTS_LAMBDA_ARN: dailySportsScores.functionArn,
@@ -531,6 +533,7 @@ export class BackendStack extends cdk.Stack {
         type: cdk.aws_dynamodb.AttributeType.STRING,
       },
       billingMode: cdk.aws_dynamodb.BillingMode.PAY_PER_REQUEST,
+      timeToLiveAttribute: 'expiresAt', // only quota counters set it
     });
 
     // Add GSI for listing predictions
@@ -554,6 +557,9 @@ export class BackendStack extends cdk.Stack {
         entry: join(__dirname, 'psychic', 'functions', 'postPsychicCreate.ts'),
         handler: 'handler',
         environment: {
+          ADMIN_EMAILS: process.env.ADMIN_EMAILS || '',
+          PSYCHIC_DAILY_LIMIT_PER_USER: process.env.PSYCHIC_DAILY_LIMIT_PER_USER || '',
+          PSYCHIC_DAILY_LIMIT_TOTAL: process.env.PSYCHIC_DAILY_LIMIT_TOTAL || '',
           TABLE_NAME: psychicTable.tableName,
           PEXELS_API_KEY: env.PEXELS_API_KEY,
           FRONTEND_ORIGIN: frontendOrigin,
@@ -578,6 +584,9 @@ export class BackendStack extends cdk.Stack {
         entry: join(__dirname, 'psychic', 'functions', 'postPsychicPredict.ts'),
         handler: 'handler',
         environment: {
+          ADMIN_EMAILS: process.env.ADMIN_EMAILS || '',
+          PSYCHIC_DAILY_LIMIT_PER_USER: process.env.PSYCHIC_DAILY_LIMIT_PER_USER || '',
+          PSYCHIC_DAILY_LIMIT_TOTAL: process.env.PSYCHIC_DAILY_LIMIT_TOTAL || '',
           TABLE_NAME: psychicTable.tableName,
           ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY,
           FRONTEND_ORIGIN: frontendOrigin,
@@ -602,6 +611,7 @@ export class BackendStack extends cdk.Stack {
         entry: join(__dirname, 'psychic', 'functions', 'postPsychicReveal.ts'),
         handler: 'handler',
         environment: {
+          ADMIN_EMAILS: process.env.ADMIN_EMAILS || '',
           TABLE_NAME: psychicTable.tableName,
           FRONTEND_ORIGIN: frontendOrigin,
           JWT_SECRET_ARN: jwtSecret.secretArn,
@@ -625,6 +635,7 @@ export class BackendStack extends cdk.Stack {
         entry: join(__dirname, 'psychic', 'functions', 'getPsychic.ts'),
         handler: 'handler',
         environment: {
+          ADMIN_EMAILS: process.env.ADMIN_EMAILS || '',
           TABLE_NAME: psychicTable.tableName,
           FRONTEND_ORIGIN: frontendOrigin,
           JWT_SECRET_ARN: jwtSecret.secretArn,
@@ -648,6 +659,7 @@ export class BackendStack extends cdk.Stack {
         entry: join(__dirname, 'psychic', 'functions', 'getPsychicList.ts'),
         handler: 'handler',
         environment: {
+          ADMIN_EMAILS: process.env.ADMIN_EMAILS || '',
           TABLE_NAME: psychicTable.tableName,
           FRONTEND_ORIGIN: frontendOrigin,
           JWT_SECRET_ARN: jwtSecret.secretArn,
@@ -671,6 +683,7 @@ export class BackendStack extends cdk.Stack {
         entry: join(__dirname, 'psychic', 'functions', 'deletePsychic.ts'),
         handler: 'handler',
         environment: {
+          ADMIN_EMAILS: process.env.ADMIN_EMAILS || '',
           TABLE_NAME: psychicTable.tableName,
           FRONTEND_ORIGIN: frontendOrigin,
           JWT_SECRET_ARN: jwtSecret.secretArn,
@@ -694,6 +707,9 @@ export class BackendStack extends cdk.Stack {
         entry: join(__dirname, 'psychic', 'functions', 'postPsychicTest.ts'),
         handler: 'handler',
         environment: {
+          ADMIN_EMAILS: process.env.ADMIN_EMAILS || '',
+          PSYCHIC_DAILY_LIMIT_PER_USER: process.env.PSYCHIC_DAILY_LIMIT_PER_USER || '',
+          PSYCHIC_DAILY_LIMIT_TOTAL: process.env.PSYCHIC_DAILY_LIMIT_TOTAL || '',
           TABLE_NAME: psychicTable.tableName,
           ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY,
           FRONTEND_ORIGIN: frontendOrigin,
@@ -710,7 +726,7 @@ export class BackendStack extends cdk.Stack {
         timeout: cdk.Duration.seconds(60),
       }
     );
-    psychicTable.grantReadData(postPsychicTest);
+    psychicTable.grantReadWriteData(postPsychicTest); // writes quota counts
     jwtSecret.grantRead(postPsychicTest);
 
     // Set up API Gateway resources

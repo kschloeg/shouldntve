@@ -34,6 +34,7 @@ export type PredictionStatus = 'created' | 'prediction_made' | 'revealed' | 'exp
  */
 export interface PsychicPrediction {
   id: string;
+  createdBy?: string; // email of the creator; missing on old records
   createdAt: string;
   updatedAt: string;
   status: PredictionStatus;
@@ -51,7 +52,6 @@ export interface PsychicPrediction {
 
   // Psychic's prediction
   predictionText?: string;
-  predictionSketchUrl?: string;
   predictionTimestamp?: string;
 
   // Comparison result
@@ -81,7 +81,6 @@ export interface CreatePredictionRequest {
 export interface SubmitPredictionRequest {
   predictionId: string;
   predictionText?: string;
-  predictionSketchUrl?: string;
 }
 
 /**

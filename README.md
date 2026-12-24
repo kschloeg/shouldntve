@@ -1,5 +1,29 @@
 # Shouldntve
 
+## Configuration
+
+Deploys need two gitignored files. A new clone or `git worktree` does not have
+them, so create or copy them before building. Variables set in the shell work too.
+
+`packages/frontend/.env.production` (the build fails without `VITE_API_URL`):
+
+| Variable       | Value                                          |
+| -------------- | ---------------------------------------------- |
+| `VITE_API_URL` | API Gateway URL (`RestApiUrl` output of `BackendStack`), without a trailing slash |
+
+`packages/backend/.env` (`cdk synth`, `diff` and `deploy` fail if a required
+variable is empty):
+
+| Variable                 | Required | Used for                               |
+| ------------------------ | -------- | -------------------------------------- |
+| `SES_FROM_ADDRESS`       | yes      | SES-verified sender of login and score emails |
+| `ANTHROPIC_API_KEY`      | yes      | Psychic predictions                    |
+| `PEXELS_API_KEY`         | yes      | Psychic pictures                       |
+| `API_SPORTS_KEY`         | yes      | Sports scores                          |
+| `FRONTEND_ORIGIN`        | no       | CORS origin (default `https://shouldntve.com`) |
+| `MAX_AUTHS_PER_DAY`      | no       | Login limit (default `4`)              |
+| `SPORTS_RECIPIENT_EMAIL` | no       | Recipient of score emails              |
+
 ## Build
 
 ```bash

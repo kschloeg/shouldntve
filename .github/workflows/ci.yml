@@ -15,6 +15,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       NX_NO_CLOUD: 'true'
+      # Dummy value: CI only checks that the build works and never deploys it.
+      VITE_API_URL: 'https://api.example.invalid'
     steps:
       - uses: actions/checkout@v4
         with:

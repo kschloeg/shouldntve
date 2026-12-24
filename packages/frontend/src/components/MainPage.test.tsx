@@ -1,14 +1,23 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, test, vi } from 'vitest';
 import MainPage from './MainPage';
 import SnackbarProvider from './SnackbarProvider';
 
-function signedIn(isAdmin: boolean) {
-  vi.stubGlobal('fetch', async (url: string) => {
+const sent: { url: string; body: unknown }[] = [];
+const users = [
+  { email: 'a@example.com', role: 'admin', roleLocked: true },
+  { email: 'b@example.com', role: 'guest', roleLocked: false },
+];
+
+function signedIn(role: string) {
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    if (init?.method === 'PUT') {
+      sent.push({ url, body: JSON.parse(String(init.body)) });
+    }
     const body = String(url).endsWith('/protected')
-      ? { sub: 'a@example.com', isAdmin }
-      : [];
+      ? { sub: 'a@example.com', role }
+      : users;
     return new Response(JSON.stringify(body));
   });
   render(
@@ -18,7 +27,7 @@ function signedIn(isAdmin: boolean) {
       </SnackbarProvider>
     </MemoryRouter>
   );
-  return screen.findByText('a@example.com');
+  return screen.findAllByText('a@example.com');
 }
 
 const button = () =>
@@ -26,15 +35,33 @@ const button = () =>
 
 afterEach(() => {
   cleanup();
+  sent.length = 0;
   vi.unstubAllGlobals();
 });
 
-test('admins see the sports button', async () => {
-  await signedIn(true);
-  await vi.waitFor(() => expect(button()).not.toBeNull());
+test('admins see the sports button and can change roles', async () => {
+  await signedIn('admin');
+  const select = await screen.findByLabelText<HTMLSelectElement>(
+    'Role for b@example.com'
+  );
+  expect(button()).not.toBeNull();
+  expect(
+    screen.getByLabelText<HTMLSelectElement>('Role for a@example.com').disabled
+  ).toBe(true);
+
+  fireEvent.change(select, { target: { value: 'member' } });
+  await screen.findByText('b@example.com is now member');
+  expect(sent).toEqual([
+    {
+      url: 'https://api.test/users/role',
+      body: { email: 'b@example.com', role: 'member' },
+    },
+  ]);
 });
 
-test('other users do not', async () => {
-  await signedIn(false);
+test('members see neither', async () => {
+  await signedIn('member');
+  await screen.findByText('b@example.com');
   expect(button()).toBeNull();
+  expect(screen.queryByLabelText('Role for b@example.com')).toBeNull();
 });

@@ -1,8 +1,7 @@
 import { APIGatewayProxyResult } from 'aws-lambda';
-import { DynamoDBClient, PutItemCommand } from '@aws-sdk/client-dynamodb';
+import { DynamoDBClient, UpdateItemCommand } from '@aws-sdk/client-dynamodb';
 import { getRequestOrigin, corsHeadersFromOrigin } from '../utils/cors';
-import { requireAuth } from '../utils/authHelpers';
-import { isAdmin } from '../utils/admins';
+import { requireRole } from '../utils/authHelpers';
 
 const client = new DynamoDBClient({});
 
@@ -28,7 +27,7 @@ export const handler = async (event: {
   }
 
   const origin = getRequestOrigin(event.headers);
-  const auth = await requireAuth(event.headers, origin);
+  const auth = await requireRole(event.headers, origin, 'guest');
   if (!auth.authorized) return auth.response;
 
   let user: User = {
@@ -57,7 +56,7 @@ export const handler = async (event: {
     };
   }
 
-  if (user.email !== auth.subject && !isAdmin(auth.subject)) {
+  if (user.email !== auth.subject && auth.role !== 'admin') {
     return {
       statusCode: 403,
       body: 'Forbidden',
@@ -66,15 +65,17 @@ export const handler = async (event: {
   }
 
   try {
+    // Update rather than replace, so the user's role survives.
     await client.send(
-      new PutItemCommand({
+      new UpdateItemCommand({
         TableName: tableName,
-        Item: {
-          PK: { S: 'USER' },
-          SK: { S: user.email },
-          firstName: { S: user.firstName },
-          lastName: { S: user.lastName },
-          phone: { S: user.phone || 'unknown' },
+        Key: { PK: { S: 'USER' }, SK: { S: user.email } },
+        UpdateExpression:
+          'SET firstName = :fn, lastName = :ln, phone = if_not_exists(phone, :ph)',
+        ExpressionAttributeValues: {
+          ':fn': { S: user.firstName },
+          ':ln': { S: user.lastName },
+          ':ph': { S: user.phone || 'unknown' },
         },
       })
     );

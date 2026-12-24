@@ -1,8 +1,7 @@
 import { APIGatewayProxyEvent, APIGatewayProxyResult } from 'aws-lambda';
 import { LambdaClient, InvokeCommand } from '@aws-sdk/client-lambda';
 import { corsHeadersFromOrigin } from '../../utils/cors';
-import { getSubjectFromHeaders } from '../../utils/authHelpers';
-import { isAdmin } from '../../utils/admins';
+import { requireRole } from '../../utils/authHelpers';
 
 /**
  * API endpoint to manually trigger the daily sports scores Lambda
@@ -15,24 +14,13 @@ export const handler = async (
   const corsHeaders = corsHeadersFromOrigin(origin, 'application/json');
 
   try {
-    // Verify authentication
-    const subject = await getSubjectFromHeaders(event.headers as Record<string, string>);
-    if (!subject) {
-      return {
-        statusCode: 401,
-        headers: corsHeaders,
-        body: JSON.stringify({ error: 'Unauthorized' }),
-      };
-    }
-
-    // It emails a fixed recipient and uses a paid quota.
-    if (!isAdmin(subject)) {
-      return {
-        statusCode: 403,
-        headers: corsHeaders,
-        body: JSON.stringify({ error: 'Forbidden' }),
-      };
-    }
+    // It emails a fixed recipient and uses a paid quota, so admins only.
+    const auth = await requireRole(
+      event.headers as Record<string, string>,
+      origin,
+      'admin'
+    );
+    if (!auth.authorized) return auth.response;
 
     // Trigger the sports scores Lambda
     const lambdaArn = process.env.SPORTS_LAMBDA_ARN;

@@ -1,5 +1,5 @@
 import { DynamoDBClient, UpdateItemCommand } from '@aws-sdk/client-dynamodb';
-import { isAdmin } from './admins';
+import { Role } from './roles';
 
 const ddb = new DynamoDBClient({});
 
@@ -42,10 +42,10 @@ async function count(tableName: string, sk: string, max: number) {
  */
 export async function claimQuota(
   tableName: string,
-  subject: string,
+  { subject, role }: { subject: string; role: Role },
   action: QuotaAction
 ): Promise<boolean> {
-  if (isAdmin(subject)) return true;
+  if (role === 'admin') return true;
   return (
     (await count(
       tableName,

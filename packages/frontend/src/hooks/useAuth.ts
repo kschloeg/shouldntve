@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import { apiFetch } from '../utils/apiClient';
+import type { Role } from '../utils/roles';
 
-type AuthUser = { email?: string; sub?: string; isAdmin?: boolean } | null;
+type AuthUser = { email?: string; sub?: string; role?: Role } | null;
 
 export default function useAuth() {
   const [user, setUser] = useState<AuthUser>(null);
@@ -21,7 +22,7 @@ export default function useAuth() {
         if (!mounted) return;
         if (who.ok) {
           const wj = await who.json();
-          if (wj && wj.sub) setUser({ email: wj.sub, isAdmin: wj.isAdmin });
+          if (wj && wj.sub) setUser({ email: wj.sub, role: wj.role });
         }
       } catch (e) {
         console.error('useEffect fetch protected error', e);
@@ -77,7 +78,7 @@ export default function useAuth() {
 
       const wj = await who.json();
       if (wj && wj.sub) {
-        setUser({ email: wj.sub, isAdmin: wj.isAdmin });
+        setUser({ email: wj.sub, role: wj.role });
         return { ok: true, subject: wj.sub, res } as const;
       }
     } catch (ee) {
@@ -108,7 +109,7 @@ export default function useAuth() {
     requestOtp,
     verifyOtp,
     subject,
-    isAdmin: !!user?.isAdmin,
+    role: user?.role ?? null,
     signOut,
   } as const;
 }

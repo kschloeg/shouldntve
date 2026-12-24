@@ -13,6 +13,7 @@ Object.assign(process.env, {
   PSYCHIC_DAILY_LIMIT_PER_USER: '2',
   PSYCHIC_DAILY_LIMIT_TOTAL: '3',
   SPORTS_LAMBDA_ARN: 'sports-arn',
+  USERS_TABLE: 'users',
 });
 
 // uuid ships as ES modules only, which Jest can't load.
@@ -44,12 +45,23 @@ const docs = jest
       ? { Items: [prediction] }
       : { Item: prediction }) as any);
 
-// Quota counters, applying the limit the way DynamoDB's condition would.
+// Stored roles; admin@example.com is an admin through ADMIN_EMAILS.
+const roles: Record<string, string> = {
+  'owner@example.com': 'member',
+  'other@example.com': 'member',
+  'guest@example.com': 'guest',
+};
+
+// Role lookups, and quota counters applying the limit the way DynamoDB's condition would.
 const used = new Map<string, number>();
 jest
   .spyOn(DynamoDBClient.prototype, 'send')
-  .mockImplementation((async ({ input }: any) => {
+  .mockImplementation((async (command: any) => {
+    const { input } = command;
     const key = input.Key.SK.S;
+    if (command.constructor.name === 'GetItemCommand') {
+      return { Item: roles[key] && { role: { S: roles[key] } } };
+    }
     const count = used.get(key) ?? 0;
     if (count >= Number(input.ExpressionAttributeValues[':max'].N)) {
       throw Object.assign(new Error('limit'), {
@@ -123,6 +135,16 @@ test.each([
   for (const headers of [owner, admin]) {
     expect((await handler({ ...event, headers })).statusCode).toBe(200);
   }
+});
+
+test('a guest is refused, even on a prediction they created', async () => {
+  const headers = as('guest@example.com');
+  for (const handler of [get, list, predict, reveal, remove, check]) {
+    expect((await handler({ ...guess(headers), ...byId(headers) })).statusCode)
+      .toBe(403);
+  }
+  expect(docs).not.toHaveBeenCalled();
+  expect(compare).not.toHaveBeenCalled();
 });
 
 test('only the creator can see hidden pictures', async () => {

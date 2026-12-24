@@ -86,6 +86,13 @@ export class BackendStack extends cdk.Stack {
       billingMode: cdk.aws_dynamodb.BillingMode.PAY_PER_REQUEST,
     });
 
+    // Every handler behind a login looks up the caller's role.
+    const withRoles = (fn: cdk.aws_lambda_nodejs.NodejsFunction) => {
+      fn.addEnvironment('USERS_TABLE', table.tableName);
+      fn.addEnvironment('ADMIN_EMAILS', process.env.ADMIN_EMAILS || '');
+      table.grantReadData(fn);
+    };
+
     const otpTable = new cdk.aws_dynamodb.Table(this, 'AuthOtpsTable', {
       partitionKey: { name: 'PK', type: cdk.aws_dynamodb.AttributeType.STRING },
       sortKey: { name: 'SK', type: cdk.aws_dynamodb.AttributeType.STRING },
@@ -121,7 +128,6 @@ export class BackendStack extends cdk.Stack {
           TABLE_NAME: table.tableName,
           FRONTEND_ORIGIN: frontendOrigin,
           JWT_SECRET_ARN: jwtSecret.secretArn,
-          ADMIN_EMAILS: process.env.ADMIN_EMAILS || '',
         },
         bundling: {
           minify: true,
@@ -133,6 +139,7 @@ export class BackendStack extends cdk.Stack {
         runtime: cdk.aws_lambda.Runtime.NODEJS_24_X,
       }
     );
+    withRoles(getUsers);
     table.grantReadData(getUsers);
     jwtSecret.grantRead(getUsers);
     users.addMethod('GET', new cdk.aws_apigateway.LambdaIntegration(getUsers));
@@ -144,7 +151,6 @@ export class BackendStack extends cdk.Stack {
         entry: join(__dirname, 'functions', 'getProtected.ts'),
         handler: 'handler',
         environment: {
-          ADMIN_EMAILS: process.env.ADMIN_EMAILS || '',
           JWT_SECRET_ARN: jwtSecret.secretArn,
           FRONTEND_ORIGIN: frontendOrigin,
         },
@@ -155,6 +161,7 @@ export class BackendStack extends cdk.Stack {
         runtime: cdk.aws_lambda.Runtime.NODEJS_24_X,
       }
     );
+    withRoles(getProtected);
     jwtSecret.grantRead(getProtected);
 
     const protectedRes = api.root.addResource('protected');
@@ -181,7 +188,6 @@ export class BackendStack extends cdk.Stack {
           TABLE_NAME: table.tableName,
           FRONTEND_ORIGIN: frontendOrigin,
           JWT_SECRET_ARN: jwtSecret.secretArn,
-          ADMIN_EMAILS: process.env.ADMIN_EMAILS || '',
         },
         bundling: {
           minify: true,
@@ -193,6 +199,7 @@ export class BackendStack extends cdk.Stack {
         runtime: cdk.aws_lambda.Runtime.NODEJS_24_X,
       }
     );
+    withRoles(postUsers);
     table.grantWriteData(postUsers);
     jwtSecret.grantRead(postUsers);
     users.addMethod(
@@ -218,11 +225,44 @@ export class BackendStack extends cdk.Stack {
         runtime: cdk.aws_lambda.Runtime.NODEJS_24_X,
       }
     );
+    withRoles(putUsers);
     table.grantReadWriteData(putUsers);
     jwtSecret.grantRead(putUsers);
     users.addMethod(
       'PUT',
       new cdk.aws_apigateway.LambdaIntegration(putUsers, { proxy: true })
+    );
+
+    const putUserRole = new cdk.aws_lambda_nodejs.NodejsFunction(
+      this,
+      'UpdateUserRole',
+      {
+        entry: join(__dirname, 'functions', 'putUserRole.ts'),
+        handler: 'handler',
+        environment: {
+          FRONTEND_ORIGIN: frontendOrigin,
+          JWT_SECRET_ARN: jwtSecret.secretArn,
+        },
+        bundling: {
+          minify: true,
+          externalModules: ['@aws-sdk/client-dynamodb'],
+        },
+        runtime: cdk.aws_lambda.Runtime.NODEJS_24_X,
+      }
+    );
+    withRoles(putUserRole);
+    table.grantWriteData(putUserRole);
+    jwtSecret.grantRead(putUserRole);
+    const userRole = users.addResource('role');
+    userRole.addCorsPreflight({
+      allowOrigins: [frontendOrigin],
+      allowMethods: cdk.aws_apigateway.Cors.ALL_METHODS,
+      allowHeaders: cdk.aws_apigateway.Cors.DEFAULT_HEADERS,
+      allowCredentials: true,
+    });
+    userRole.addMethod(
+      'PUT',
+      new cdk.aws_apigateway.LambdaIntegration(putUserRole, { proxy: true })
     );
 
     const postAuthRequestOtp = new cdk.aws_lambda_nodejs.NodejsFunction(
@@ -456,7 +496,6 @@ export class BackendStack extends cdk.Stack {
         entry: join(__dirname, 'sports', 'functions', 'postSportsScoresTrigger.ts'),
         handler: 'handler',
         environment: {
-          ADMIN_EMAILS: process.env.ADMIN_EMAILS || '',
           JWT_SECRET_ARN: jwtSecret.secretArn,
           FRONTEND_ORIGIN: frontendOrigin,
           SPORTS_LAMBDA_ARN: dailySportsScores.functionArn,
@@ -468,6 +507,7 @@ export class BackendStack extends cdk.Stack {
         runtime: cdk.aws_lambda.Runtime.NODEJS_24_X,
       }
     );
+    withRoles(postSportsScoresTrigger);
     jwtSecret.grantRead(postSportsScoresTrigger);
     dailySportsScores.grantInvoke(postSportsScoresTrigger);
 
@@ -505,6 +545,7 @@ export class BackendStack extends cdk.Stack {
         timeout: cdk.Duration.seconds(30),
       }
     );
+    withRoles(getPolymarketSearch);
     jwtSecret.grantRead(getPolymarketSearch);
 
     const polymarketResource = api.root.addResource('polymarket');
@@ -557,7 +598,6 @@ export class BackendStack extends cdk.Stack {
         entry: join(__dirname, 'psychic', 'functions', 'postPsychicCreate.ts'),
         handler: 'handler',
         environment: {
-          ADMIN_EMAILS: process.env.ADMIN_EMAILS || '',
           PSYCHIC_DAILY_LIMIT_PER_USER: process.env.PSYCHIC_DAILY_LIMIT_PER_USER || '',
           PSYCHIC_DAILY_LIMIT_TOTAL: process.env.PSYCHIC_DAILY_LIMIT_TOTAL || '',
           TABLE_NAME: psychicTable.tableName,
@@ -573,6 +613,7 @@ export class BackendStack extends cdk.Stack {
         timeout: cdk.Duration.seconds(30),
       }
     );
+    withRoles(postPsychicCreate);
     psychicTable.grantWriteData(postPsychicCreate);
     jwtSecret.grantRead(postPsychicCreate);
 
@@ -584,7 +625,6 @@ export class BackendStack extends cdk.Stack {
         entry: join(__dirname, 'psychic', 'functions', 'postPsychicPredict.ts'),
         handler: 'handler',
         environment: {
-          ADMIN_EMAILS: process.env.ADMIN_EMAILS || '',
           PSYCHIC_DAILY_LIMIT_PER_USER: process.env.PSYCHIC_DAILY_LIMIT_PER_USER || '',
           PSYCHIC_DAILY_LIMIT_TOTAL: process.env.PSYCHIC_DAILY_LIMIT_TOTAL || '',
           TABLE_NAME: psychicTable.tableName,
@@ -600,6 +640,7 @@ export class BackendStack extends cdk.Stack {
         timeout: cdk.Duration.seconds(60),
       }
     );
+    withRoles(postPsychicPredict);
     psychicTable.grantReadWriteData(postPsychicPredict);
     jwtSecret.grantRead(postPsychicPredict);
 
@@ -611,7 +652,6 @@ export class BackendStack extends cdk.Stack {
         entry: join(__dirname, 'psychic', 'functions', 'postPsychicReveal.ts'),
         handler: 'handler',
         environment: {
-          ADMIN_EMAILS: process.env.ADMIN_EMAILS || '',
           TABLE_NAME: psychicTable.tableName,
           FRONTEND_ORIGIN: frontendOrigin,
           JWT_SECRET_ARN: jwtSecret.secretArn,
@@ -624,6 +664,7 @@ export class BackendStack extends cdk.Stack {
         timeout: cdk.Duration.seconds(30),
       }
     );
+    withRoles(postPsychicReveal);
     psychicTable.grantReadWriteData(postPsychicReveal);
     jwtSecret.grantRead(postPsychicReveal);
 
@@ -635,7 +676,6 @@ export class BackendStack extends cdk.Stack {
         entry: join(__dirname, 'psychic', 'functions', 'getPsychic.ts'),
         handler: 'handler',
         environment: {
-          ADMIN_EMAILS: process.env.ADMIN_EMAILS || '',
           TABLE_NAME: psychicTable.tableName,
           FRONTEND_ORIGIN: frontendOrigin,
           JWT_SECRET_ARN: jwtSecret.secretArn,
@@ -648,6 +688,7 @@ export class BackendStack extends cdk.Stack {
         timeout: cdk.Duration.seconds(30),
       }
     );
+    withRoles(getPsychic);
     psychicTable.grantReadData(getPsychic);
     jwtSecret.grantRead(getPsychic);
 
@@ -659,7 +700,6 @@ export class BackendStack extends cdk.Stack {
         entry: join(__dirname, 'psychic', 'functions', 'getPsychicList.ts'),
         handler: 'handler',
         environment: {
-          ADMIN_EMAILS: process.env.ADMIN_EMAILS || '',
           TABLE_NAME: psychicTable.tableName,
           FRONTEND_ORIGIN: frontendOrigin,
           JWT_SECRET_ARN: jwtSecret.secretArn,
@@ -672,6 +712,7 @@ export class BackendStack extends cdk.Stack {
         timeout: cdk.Duration.seconds(30),
       }
     );
+    withRoles(getPsychicList);
     psychicTable.grantReadData(getPsychicList);
     jwtSecret.grantRead(getPsychicList);
 
@@ -683,7 +724,6 @@ export class BackendStack extends cdk.Stack {
         entry: join(__dirname, 'psychic', 'functions', 'deletePsychic.ts'),
         handler: 'handler',
         environment: {
-          ADMIN_EMAILS: process.env.ADMIN_EMAILS || '',
           TABLE_NAME: psychicTable.tableName,
           FRONTEND_ORIGIN: frontendOrigin,
           JWT_SECRET_ARN: jwtSecret.secretArn,
@@ -696,6 +736,7 @@ export class BackendStack extends cdk.Stack {
         timeout: cdk.Duration.seconds(30),
       }
     );
+    withRoles(deletePsychic);
     psychicTable.grantReadWriteData(deletePsychic);
     jwtSecret.grantRead(deletePsychic);
 
@@ -707,7 +748,6 @@ export class BackendStack extends cdk.Stack {
         entry: join(__dirname, 'psychic', 'functions', 'postPsychicTest.ts'),
         handler: 'handler',
         environment: {
-          ADMIN_EMAILS: process.env.ADMIN_EMAILS || '',
           PSYCHIC_DAILY_LIMIT_PER_USER: process.env.PSYCHIC_DAILY_LIMIT_PER_USER || '',
           PSYCHIC_DAILY_LIMIT_TOTAL: process.env.PSYCHIC_DAILY_LIMIT_TOTAL || '',
           TABLE_NAME: psychicTable.tableName,
@@ -726,6 +766,7 @@ export class BackendStack extends cdk.Stack {
         timeout: cdk.Duration.seconds(60),
       }
     );
+    withRoles(postPsychicTest);
     psychicTable.grantReadWriteData(postPsychicTest); // writes quota counts
     jwtSecret.grantRead(postPsychicTest);
 

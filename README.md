@@ -23,7 +23,7 @@ variable is empty):
 | `API_SPORTS_KEY`         | yes      | Sports scores                          |
 | `FRONTEND_ORIGIN`        | no       | CORS origin (default `https://shouldntve.com`) |
 | `AUTH_ALLOWED_EMAILS`    | no       | Comma-separated emails allowed to sign in (empty: anyone) |
-| `ADMIN_EMAILS`           | no       | Comma-separated admins (empty: nobody). See Access below |
+| `ADMIN_EMAILS`           | no       | Comma-separated permanent admins. See Access below |
 | `PSYCHIC_DAILY_LIMIT_PER_USER` | no | Claude calls, and new predictions, per user per day (default 20) |
 | `PSYCHIC_DAILY_LIMIT_TOTAL` | no | The same across all non-admin users (default 200) |
 | `TURNSTILE_SECRET_KEY`   | no       | Turnstile secret key; login requests are checked when set |
@@ -37,12 +37,18 @@ together. Set both or neither: a secret without a site key blocks all logins.
 
 ## Access
 
-| Action | Who |
-| ------ | --- |
-| Read or write user records | Your own; admins, everyone's |
-| List, reveal, delete or test a prediction; see its hidden pictures | Its creator or an admin |
-| Open a prediction by its link and answer it | Any signed-in user |
-| Send the sports scores email | Admins |
+| Role | Who | Can |
+| ---- | --- | --- |
+| `blocked` | Set by an admin | Sign in, but nothing else |
+| `guest` | Every new sign-up | See and edit their own profile |
+| `member` | Promoted by an admin | Also Psychic and Polymarket |
+| `admin` | `ADMIN_EMAILS`, or promoted by an admin | Everything, including roles and the sports email |
+
+Admins change roles on the Users page. Addresses in `ADMIN_EMAILS` are always
+admins and can't be demoted there.
+
+A member sees, reveals, deletes and tests only the predictions they created.
+Any member with a prediction's link can open and answer it.
 
 ## Build
 

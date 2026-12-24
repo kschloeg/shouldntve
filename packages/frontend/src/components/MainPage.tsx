@@ -9,12 +9,15 @@ import Button from '@mui/material/Button';
 import Layout from './Layout';
 import useAuth from '../hooks/useAuth';
 import { useSnackbar } from './snackbarContext';
+import type { Role } from '../utils/roles';
 
 type User = {
   firstName: string;
   lastName: string;
   email: string;
   phone?: string;
+  role?: Role;
+  roleLocked?: boolean;
 };
 
 export default function MainPage() {
@@ -27,7 +30,8 @@ export default function MainPage() {
   const [editLastName, setEditLastName] = React.useState('');
   const [editPhone, setEditPhone] = React.useState('');
   const [triggeringSports, setTriggeringSports] = React.useState(false);
-  const { subject, isAdmin } = useAuth();
+  const { subject, role } = useAuth();
+  const isAdmin = role === 'admin';
   const showSnackbar = useSnackbar();
 
   console.log('Rendering MainPage with users:', { users, loading, subject });
@@ -87,6 +91,25 @@ export default function MainPage() {
     } catch (e) {
       console.error('saveEdit error', e);
       setSavingEmail(null);
+      showSnackbar?.('Network error', 'error');
+    }
+  };
+
+  const changeRole = async (email: string, newRole: Role) => {
+    try {
+      const res = await apiFetch(`${import.meta.env.VITE_API_URL}/users/role`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, role: newRole }),
+      });
+      if (!res.ok) {
+        showSnackbar?.('Role change failed', 'error');
+        return;
+      }
+      await syncUsers();
+      showSnackbar?.(`${email} is now ${newRole}`, 'success');
+    } catch (e) {
+      console.error('changeRole error', e);
       showSnackbar?.('Network error', 'error');
     }
   };
@@ -159,6 +182,7 @@ export default function MainPage() {
           saveEdit={saveEdit}
           savingEmail={savingEmail}
           subject={subject}
+          changeRole={isAdmin ? changeRole : undefined}
         />
       </Box>
     </Layout>

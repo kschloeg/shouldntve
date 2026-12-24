@@ -2,8 +2,7 @@ import { APIGatewayProxyEvent, APIGatewayProxyResult } from 'aws-lambda';
 import { ListPredictionsResponse } from '../types/psychic';
 import { PredictionStore } from '../services/predictionStore';
 import { corsHeadersFromOrigin, getRequestOrigin } from '../../utils/cors';
-import { requireAuth } from '../../utils/authHelpers';
-import { isAdmin } from '../../utils/admins';
+import { requireRole } from '../../utils/authHelpers';
 
 /**
  * GET /psychic
@@ -17,7 +16,7 @@ export const handler = async (
 
   const origin = getRequestOrigin(event.headers as Record<string, string>);
 
-  const auth = await requireAuth(event.headers as Record<string, string>, origin);
+  const auth = await requireRole(event.headers as Record<string, string>, origin, 'member');
   if (!auth.authorized) return auth.response;
 
   try {
@@ -27,7 +26,7 @@ export const handler = async (
     const store = new PredictionStore(process.env.TABLE_NAME || '');
     const predictions = await store.listPredictions(
       limit,
-      isAdmin(auth.subject) ? undefined : auth.subject
+      auth.role === 'admin' ? undefined : auth.subject
     );
 
     // Remove picture data from all predictions to prevent leaking

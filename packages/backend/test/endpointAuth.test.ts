@@ -41,7 +41,11 @@ const tokenFor = (sub: string, secret = 'jwt-secret') =>
 const as = (sub: string) => ({ cookie: `auth_token=${tokenFor(sub)}` });
 const userBody = (email: string) =>
   JSON.stringify({ email, firstName: 'A', lastName: 'B' });
-const sent = () => db.mock.calls.map((call) => (call[0] as any).input);
+// Everything but the role lookups.
+const sent = () =>
+  db.mock.calls
+    .filter((call) => call[0].constructor.name !== 'GetItemCommand')
+    .map((call) => (call[0] as any).input);
 
 beforeEach(() => {
   db.mockClear();
@@ -85,11 +89,11 @@ test('POST /users lets a non-admin write only their own record', async () => {
   const headers = as('a@example.com');
   const other = await postUsers({ headers, body: userBody('b@example.com') });
   expect(other.statusCode).toBe(403);
-  expect(db).not.toHaveBeenCalled();
+  expect(sent()).toEqual([]);
 
   const own = await postUsers({ headers, body: userBody(' A@Example.com ') });
   expect(own.statusCode).toBe(200);
-  expect(sent()[0].Item.SK).toEqual({ S: 'a@example.com' });
+  expect(sent()[0].Key.SK).toEqual({ S: 'a@example.com' });
 });
 
 test('POST /users lets an admin write any record', async () => {

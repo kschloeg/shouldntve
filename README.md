@@ -21,7 +21,7 @@ variable is empty):
 | `PEXELS_API_KEY`         | yes      | Psychic pictures                       |
 | `API_SPORTS_KEY`         | yes      | Sports scores                          |
 | `FRONTEND_ORIGIN`        | no       | CORS origin (default `https://shouldntve.com`) |
-| `MAX_AUTHS_PER_DAY`      | no       | Login limit (default `4`)              |
+| `AUTH_ALLOWED_EMAILS`    | no       | Comma-separated emails allowed to sign in (empty: anyone) |
 | `SPORTS_RECIPIENT_EMAIL` | no       | Recipient of score emails              |
 
 ## Build
@@ -42,7 +42,9 @@ npm run cdk deploy
 
 ## Test
 
+Every change comes with tests. CI runs them on each pull request.
+
 ```bash
-cd packages/frontend
-npm run test
+npm test --workspace packages/frontend  # Vitest
+npm test --workspace packages/backend   # Jest
 ```

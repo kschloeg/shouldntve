@@ -37,7 +37,22 @@ export class BackendStack extends cdk.Stack {
       visibilityTimeout: cdk.Duration.seconds(300),
     });
 
-    const api = new cdk.aws_apigateway.RestApi(this, 'RestApi', {});
+    // Method throttles cap total load (and cost). The WAF rule further down
+    // limits each client IP, so one source can't use up the whole allowance.
+    const api = new cdk.aws_apigateway.RestApi(this, 'RestApi', {
+      deployOptions: {
+        methodOptions: {
+          '/auth/request-otp/POST': {
+            throttlingRateLimit: 2,
+            throttlingBurstLimit: 5,
+          },
+          '/auth/verify-otp/POST': {
+            throttlingRateLimit: 5,
+            throttlingBurstLimit: 10,
+          },
+        },
+      },
+    });
 
     const frontendOrigin =
       process.env.FRONTEND_ORIGIN || 'https://shouldntve.com';
@@ -104,6 +119,7 @@ export class BackendStack extends cdk.Stack {
         handler: 'handler',
         environment: {
           TABLE_NAME: table.tableName,
+          FRONTEND_ORIGIN: frontendOrigin,
         },
         bundling: {
           minify: true,
@@ -156,6 +172,7 @@ export class BackendStack extends cdk.Stack {
         handler: 'handler',
         environment: {
           TABLE_NAME: table.tableName,
+          FRONTEND_ORIGIN: frontendOrigin,
         },
         bundling: {
           minify: true,
@@ -206,22 +223,17 @@ export class BackendStack extends cdk.Stack {
           OTP_SECRET_ARN: otpSecret.secretArn,
           SES_FROM_ADDRESS: env.SES_FROM_ADDRESS,
           FRONTEND_ORIGIN: frontendOrigin,
+          AUTH_ALLOWED_EMAILS: process.env.AUTH_ALLOWED_EMAILS || '',
         },
         bundling: {
           minify: true,
-          externalModules: ['@aws-sdk/client-dynamodb', '@aws-sdk/client-sns'],
+          externalModules: ['@aws-sdk/client-dynamodb'],
         },
         runtime: cdk.aws_lambda.Runtime.NODEJS_24_X,
       }
     );
     otpTable.grantWriteData(postAuthRequestOtp);
     otpTable.grantReadData(postAuthRequestOtp);
-    postAuthRequestOtp.addToRolePolicy(
-      new cdk.aws_iam.PolicyStatement({
-        actions: ['sns:Publish'],
-        resources: ['*'],
-      })
-    );
     postAuthRequestOtp.addToRolePolicy(
       new cdk.aws_iam.PolicyStatement({
         actions: ['ses:SendEmail', 'ses:SendRawEmail'],
@@ -240,8 +252,6 @@ export class BackendStack extends cdk.Stack {
           USERS_TABLE: table.tableName,
           OTP_SECRET_ARN: otpSecret.secretArn,
           JWT_SECRET_ARN: jwtSecret.secretArn,
-          MAX_AUTHS_PER_DAY: process.env.MAX_AUTHS_PER_DAY || '4',
-          SES_FROM_ADDRESS: env.SES_FROM_ADDRESS,
           FRONTEND_ORIGIN: frontendOrigin,
         },
         bundling: {
@@ -301,7 +311,7 @@ export class BackendStack extends cdk.Stack {
       }
     );
 
-    const logoutRes = auth.addResource('postAuthLogout');
+    const logoutRes = auth.addResource('logout');
     logoutRes.addCorsPreflight({
       allowOrigins: [frontendOrigin],
       allowMethods: cdk.aws_apigateway.Cors.ALL_METHODS,
@@ -312,6 +322,48 @@ export class BackendStack extends cdk.Stack {
       'POST',
       new cdk.aws_apigateway.LambdaIntegration(postAuthLogout, { proxy: true })
     );
+
+    // Block a client IP that hammers the auth endpoints.
+    const authWaf = new cdk.aws_wafv2.CfnWebACL(this, 'AuthWebAcl', {
+      scope: 'REGIONAL',
+      defaultAction: { allow: {} },
+      visibilityConfig: {
+        cloudWatchMetricsEnabled: true,
+        metricName: 'AuthWebAcl',
+        sampledRequestsEnabled: true,
+      },
+      rules: [
+        {
+          name: 'AuthRatePerIp',
+          priority: 0,
+          action: { block: {} },
+          statement: {
+            rateBasedStatement: {
+              aggregateKeyType: 'IP',
+              evaluationWindowSec: 300,
+              limit: 50,
+              scopeDownStatement: {
+                byteMatchStatement: {
+                  fieldToMatch: { uriPath: {} },
+                  positionalConstraint: 'CONTAINS',
+                  searchString: '/auth/',
+                  textTransformations: [{ priority: 0, type: 'LOWERCASE' }],
+                },
+              },
+            },
+          },
+          visibilityConfig: {
+            cloudWatchMetricsEnabled: true,
+            metricName: 'AuthRatePerIp',
+            sampledRequestsEnabled: true,
+          },
+        },
+      ],
+    });
+    new cdk.aws_wafv2.CfnWebACLAssociation(this, 'AuthWebAclAssociation', {
+      resourceArn: api.deploymentStage.stageArn,
+      webAclArn: authWaf.attrArn,
+    });
 
     new cdk.CfnOutput(this, 'QueueArn', {
       value: queue.queueArn,

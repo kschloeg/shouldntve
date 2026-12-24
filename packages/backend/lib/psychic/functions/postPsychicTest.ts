@@ -2,6 +2,7 @@ import { APIGatewayProxyEvent, APIGatewayProxyResult } from 'aws-lambda';
 import { PredictionStore } from '../services/predictionStore';
 import { PredictionComparer } from '../services/predictionComparer';
 import { corsHeadersFromOrigin, getRequestOrigin } from '../../utils/cors';
+import { requireAuth } from '../../utils/authHelpers';
 
 /**
  * POST /psychic/{predictionId}/test
@@ -20,9 +21,11 @@ export const handler = async (
   event: APIGatewayProxyEvent
 ): Promise<APIGatewayProxyResult> => {
   console.log(`[postPsychicTest v${VERSION}] Starting request`);
-  console.log('Event:', JSON.stringify(event, null, 2));
 
   const origin = getRequestOrigin(event.headers as Record<string, string>);
+
+  const auth = await requireAuth(event.headers as Record<string, string>, origin);
+  if (!auth.authorized) return auth.response;
 
   try {
     const predictionId = event.pathParameters?.predictionId;

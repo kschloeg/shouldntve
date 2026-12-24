@@ -1,5 +1,5 @@
 import { DynamoDBClient, UpdateItemCommand } from '@aws-sdk/client-dynamodb';
-import { getSubjectFromHeaders } from '../utils/authHelpers';
+import { requireRole } from '../utils/authHelpers';
 import {
   getRequestOrigin,
   corsHeadersFromOrigin,
@@ -37,8 +37,9 @@ export const handler = async (event: {
 
   if (!payload.email) return { statusCode: 400, body: 'Missing email' };
 
-  const subject = await getSubjectFromHeaders(event.headers);
-  if (!subject) return { statusCode: 401, body: 'Unauthorized' };
+  const auth = await requireRole(event.headers, origin, 'guest');
+  if (!auth.authorized) return auth.response;
+  const { subject } = auth;
 
   if (subject !== payload.email) return { statusCode: 403, body: 'Forbidden' };
 

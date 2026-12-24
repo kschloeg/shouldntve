@@ -3,7 +3,7 @@ import { CreatePredictionRequest, PredictionResponse } from '../types/psychic';
 import { PictureApiClient } from '../services/pictureApiClient';
 import { PredictionStore } from '../services/predictionStore';
 import { corsHeadersFromOrigin, getRequestOrigin } from '../../utils/cors';
-import { requireAuth } from '../../utils/authHelpers';
+import { requireRole } from '../../utils/authHelpers';
 import { claimQuota } from '../../utils/quota';
 
 /**
@@ -27,7 +27,7 @@ export const handler = async (
 
   const origin = getRequestOrigin(event.headers as Record<string, string>);
 
-  const auth = await requireAuth(event.headers as Record<string, string>, origin);
+  const auth = await requireRole(event.headers as Record<string, string>, origin, 'member');
   if (!auth.authorized) return auth.response;
 
   try {
@@ -51,7 +51,7 @@ export const handler = async (
       };
     }
 
-    if (!(await claimQuota(process.env.TABLE_NAME || '', auth.subject, 'create'))) {
+    if (!(await claimQuota(process.env.TABLE_NAME || '', auth, 'create'))) {
       return {
         statusCode: 429,
         headers: corsHeadersFromOrigin(origin, 'application/json'),

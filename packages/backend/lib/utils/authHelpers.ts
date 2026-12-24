@@ -2,6 +2,7 @@ import * as jwt from 'jsonwebtoken';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { corsHeadersFromOrigin, isForeignOrigin } from './cors';
 import { getSecret } from './secrets';
+import { Role, atLeast, getRole } from './roles';
 
 const jwtSecretArn = process.env.JWT_SECRET_ARN;
 
@@ -37,32 +38,42 @@ export async function getSubjectFromHeaders(
 }
 
 type AuthResult =
-  | { authorized: true; subject: string }
+  | { authorized: true; subject: string; role: Role }
   | { authorized: false; response: APIGatewayProxyResult };
 
 /**
- * Verify authentication from request headers.
- * Returns the subject if authorized, or an unauthorized response if not.
+ * Verify who is calling and that their role is at least `minimum`.
  *
  * Usage:
- *   const auth = await requireAuth(event.headers, origin);
+ *   const auth = await requireRole(event.headers, origin, 'member');
  *   if (!auth.authorized) return auth.response;
- *   // auth.subject is now available
+ *   // auth.subject and auth.role are now available
  */
-export async function requireAuth(
+export async function requireRole(
   headers: Record<string, string> | undefined,
-  origin: string
+  origin: string,
+  minimum: Role
 ): Promise<AuthResult> {
+  const deny = (statusCode: number, error: string): AuthResult => ({
+    authorized: false,
+    response: {
+      statusCode,
+      headers: corsHeadersFromOrigin(origin, 'application/json'),
+      body: JSON.stringify({ error }),
+    },
+  });
+
   const subject = await getSubjectFromHeaders(headers);
-  if (!subject) {
-    return {
-      authorized: false,
-      response: {
-        statusCode: 401,
-        headers: corsHeadersFromOrigin(origin, 'application/json'),
-        body: JSON.stringify({ error: 'Unauthorized' }),
-      },
-    };
+  if (!subject) return deny(401, 'Unauthorized');
+
+  let role: Role;
+  try {
+    role = await getRole(subject);
+  } catch (err) {
+    console.error('auth: could not read role', err);
+    return deny(500, 'Internal server error');
   }
-  return { authorized: true, subject };
+  if (!atLeast(role, minimum)) return deny(403, 'Forbidden');
+
+  return { authorized: true, subject, role };
 }

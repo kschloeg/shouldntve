@@ -13,6 +13,7 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import CircularProgress from '@mui/material/CircularProgress';
 import useAuth from '../hooks/useAuth';
+import { atLeast } from '../utils/roles';
 
 type Props = {
   children: React.ReactNode;
@@ -20,7 +21,7 @@ type Props = {
 
 export default function Layout({ children }: Props) {
   const navigate = useNavigate();
-  const { subject, signOut, initializing } = useAuth();
+  const { subject, role, signOut, initializing } = useAuth();
   const [drawerOpen, setDrawerOpen] = React.useState(false);
 
   return (
@@ -85,12 +86,16 @@ export default function Layout({ children }: Props) {
             <ListItem button onClick={() => navigate('/')}>
               <ListItemText primary="Users" />
             </ListItem>
-            <ListItem button onClick={() => navigate('/polymarket')}>
-              <ListItemText primary="Polymarket" />
-            </ListItem>
-            <ListItem button onClick={() => navigate('/psychic')}>
-              <ListItemText primary="Psychic" />
-            </ListItem>
+            {atLeast(role, 'member') && (
+              <>
+                <ListItem button onClick={() => navigate('/polymarket')}>
+                  <ListItemText primary="Polymarket" />
+                </ListItem>
+                <ListItem button onClick={() => navigate('/psychic')}>
+                  <ListItemText primary="Psychic" />
+                </ListItem>
+              </>
+            )}
             <ListItem button onClick={() => navigate('/login')}>
               <ListItemText primary="Login" />
             </ListItem>

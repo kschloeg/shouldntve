@@ -25,7 +25,7 @@ function App() {
         <Route
           path="/polymarket"
           element={
-            <ProtectedRoute>
+            <ProtectedRoute minRole="member">
               <PolymarketPage />
             </ProtectedRoute>
           }
@@ -33,7 +33,7 @@ function App() {
         <Route
           path="/psychic"
           element={
-            <ProtectedRoute>
+            <ProtectedRoute minRole="member">
               <PsychicPage />
             </ProtectedRoute>
           }
@@ -41,7 +41,7 @@ function App() {
         <Route
           path="/psychic/:predictionId"
           element={
-            <ProtectedRoute>
+            <ProtectedRoute minRole="member">
               <PsychicPage />
             </ProtectedRoute>
           }
@@ -49,7 +49,7 @@ function App() {
         <Route
           path="/psychic/:predictionId/edit"
           element={
-            <ProtectedRoute>
+            <ProtectedRoute minRole="member">
               <PsychicEditPage />
             </ProtectedRoute>
           }

@@ -1,8 +1,12 @@
+import { ROLES, Role } from '../utils/roles';
+
 type User = {
   firstName: string;
   lastName: string;
   email: string;
   phone?: string;
+  role?: Role;
+  roleLocked?: boolean;
 };
 
 type Props = {
@@ -20,6 +24,8 @@ type Props = {
   savingEmail?: string | null;
   loading?: boolean;
   subject: string | null;
+  /** Given only to admins; shows the role column. */
+  changeRole?: (email: string, role: Role) => void;
 };
 
 import Table from '@mui/material/Table';
@@ -49,6 +55,7 @@ export default function UsersTable({
   savingEmail,
   loading,
   subject,
+  changeRole,
 }: Props) {
   console.log('Rendering UsersTable with users:', { users, loading, subject });
   return (
@@ -66,11 +73,13 @@ export default function UsersTable({
                 <TableCell>Last Name</TableCell>
                 <TableCell>Email Address</TableCell>
                 <TableCell>Phone</TableCell>
+                {changeRole && <TableCell>Role</TableCell>}
                 <TableCell>Actions</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
-              {users.map(({ email, firstName, lastName, phone }) => (
+              {users.map(
+                ({ email, firstName, lastName, phone, role, roleLocked }) => (
                 <TableRow key={email}>
                   <TableCell>
                     {editingEmail === email ? (
@@ -103,6 +112,27 @@ export default function UsersTable({
                       phone
                     )}
                   </TableCell>
+                  {changeRole && (
+                    <TableCell>
+                      <TextField
+                        select
+                        size="small"
+                        SelectProps={{ native: true }}
+                        inputProps={{ 'aria-label': `Role for ${email}` }}
+                        value={role}
+                        disabled={roleLocked}
+                        onChange={(e) =>
+                          changeRole(email, e.target.value as Role)
+                        }
+                      >
+                        {ROLES.map((r) => (
+                          <option key={r} value={r}>
+                            {r}
+                          </option>
+                        ))}
+                      </TextField>
+                    </TableCell>
+                  )}
                   <TableCell>
                     {subject === email ? (
                       editingEmail === email ? (
@@ -131,7 +161,8 @@ export default function UsersTable({
                     )}
                   </TableCell>
                 </TableRow>
-              ))}
+                )
+              )}
             </TableBody>
           </Table>
         )}

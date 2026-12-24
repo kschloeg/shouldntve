@@ -1,12 +1,12 @@
 import { APIGatewayProxyHandler } from 'aws-lambda';
 import { searchMarkets } from '../services/polymarketApiClient';
 import { corsHeadersFromOrigin, getRequestOrigin } from '../../utils/cors';
-import { requireAuth } from '../../utils/authHelpers';
+import { requireRole } from '../../utils/authHelpers';
 
 export const handler: APIGatewayProxyHandler = async (event) => {
   const origin = getRequestOrigin(event.headers as Record<string, string>);
 
-  const auth = await requireAuth(event.headers as Record<string, string>, origin);
+  const auth = await requireRole(event.headers as Record<string, string>, origin, 'member');
   if (!auth.authorized) return auth.response;
 
   try {

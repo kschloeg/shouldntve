@@ -1,7 +1,8 @@
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { DynamoDBClient, QueryCommand } from '@aws-sdk/client-dynamodb';
 import { getRequestOrigin, corsHeadersFromOrigin } from '../utils/cors';
-import { requireAuth } from '../utils/authHelpers';
+import { requireRole } from '../utils/authHelpers';
+import { effectiveRole } from '../utils/roles';
 import { isAdmin } from '../utils/admins';
 
 const client = new DynamoDBClient({});
@@ -21,7 +22,7 @@ export const handler = async (event?: {
 
   const origin = getRequestOrigin(event?.headers);
 
-  const auth = await requireAuth(event?.headers, origin);
+  const auth = await requireRole(event?.headers, origin, 'guest');
   if (!auth.authorized) return auth.response;
 
   const { Items } = await client.send(
@@ -33,7 +34,7 @@ export const handler = async (event?: {
           AttributeValueList: [{ S: 'USER' }],
         },
         // Non-admins can only read their own record.
-        ...(!isAdmin(auth.subject) && {
+        ...(auth.role !== 'admin' && {
           SK: {
             ComparisonOperator: 'EQ',
             AttributeValueList: [{ S: auth.subject }],
@@ -48,6 +49,9 @@ export const handler = async (event?: {
     firstName: item.firstName?.S ?? '',
     lastName: item.lastName?.S ?? '',
     phone: item.phone?.S ?? '',
+    role: effectiveRole(item.SK?.S ?? '', item.role?.S),
+    // Roles fixed by ADMIN_EMAILS, and your own, can't be changed here.
+    roleLocked: isAdmin(item.SK?.S ?? '') || item.SK?.S === auth.subject,
   }));
 
   return {

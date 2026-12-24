@@ -33,7 +33,10 @@ export default function useAuth() {
     };
   }, []);
 
-  const requestOtp = async (body: { email: string }) => {
+  const requestOtp = async (body: {
+    email: string;
+    turnstileToken?: string;
+  }) => {
     const res = await apiFetch(
       `${import.meta.env.VITE_API_URL}/auth/request-otp`,
       {

@@ -7,6 +7,7 @@ import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 import CircularProgress from '@mui/material/CircularProgress';
 import Layout from './Layout';
+import Turnstile from './Turnstile';
 import { useNavigate } from 'react-router-dom';
 
 // Kept in sessionStorage so a reload (e.g. after checking mail) doesn't lose it.
@@ -17,6 +18,9 @@ export default function LoginPage() {
   const [otpCode, setOtpCode] = React.useState('');
   const [requestingOtp, setRequestingOtp] = React.useState(false);
   const [verifyingOtp, setVerifyingOtp] = React.useState(false);
+  const siteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY;
+  const [turnstileToken, setTurnstileToken] = React.useState('');
+  const [turnstileRound, setTurnstileRound] = React.useState(0);
 
   const { requestOtp: authRequestOtp, verifyOtp: authVerifyOtp } = useAuth();
   const showSnackbar = useSnackbar();
@@ -25,7 +29,10 @@ export default function LoginPage() {
   const requestOtp = async () => {
     try {
       setRequestingOtp(true);
-      const res = await authRequestOtp({ email: authEmail });
+      const res = await authRequestOtp({
+        email: authEmail,
+        ...(siteKey && { turnstileToken }),
+      });
       setRequestingOtp(false);
       if (!res.ok) {
         const txt = await res.text();
@@ -39,6 +46,10 @@ export default function LoginPage() {
       console.error('requestOtp error', e);
       setRequestingOtp(false);
       showSnackbar?.('Network error', 'error');
+    } finally {
+      // A token works once, so get a new one whatever happened.
+      setTurnstileToken('');
+      setTurnstileRound((n) => n + 1);
     }
   };
 
@@ -88,10 +99,17 @@ export default function LoginPage() {
             onChange={(e) => setAuthEmail(e.target.value)}
             sx={{ mb: 1 }}
           />
+          {siteKey && (
+            <Turnstile
+              key={turnstileRound}
+              siteKey={siteKey}
+              onToken={setTurnstileToken}
+            />
+          )}
           <Button
             variant="outlined"
             onClick={() => void requestOtp()}
-            disabled={!!requestingOtp}
+            disabled={requestingOtp || (!!siteKey && !turnstileToken)}
           >
             {requestingOtp ? (
               <>

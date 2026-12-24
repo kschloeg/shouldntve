@@ -22,6 +22,6 @@ export default defineConfig({
   plugins: [react(), requireApiUrl],
   test: {
     environment: 'jsdom',
-    env: { VITE_API_URL: 'https://api.test' },
+    env: { VITE_API_URL: 'https://api.test', VITE_TURNSTILE_SITE_KEY: '' },
   },
 })

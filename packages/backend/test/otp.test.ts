@@ -171,6 +171,48 @@ test('an unlisted address looks the same but gets no mail', async () => {
   expect(mail).toHaveLength(0);
 });
 
+test('with Turnstile on, a bad or missing token uses up no limits', async () => {
+  process.env.TURNSTILE_SECRET_KEY = 'ts-secret';
+  const siteverify = jest.spyOn(global, 'fetch');
+  const answer = (success: boolean) =>
+    siteverify.mockImplementation(
+      async () => new Response(JSON.stringify({ success }))
+    );
+  const submit = (turnstileToken?: string) =>
+    request({
+      body: JSON.stringify({ email: 'a@example.com', turnstileToken }),
+      requestContext: { identity: { sourceIp: '203.0.113.5' } },
+    });
+
+  try {
+    expect((await submit()).statusCode).toBe(403);
+    expect(siteverify).not.toHaveBeenCalled();
+
+    answer(false);
+    expect((await submit('forged')).statusCode).toBe(403);
+
+    siteverify.mockImplementation(async () => {
+      throw new Error('network down');
+    });
+    expect((await submit('token')).statusCode).toBe(503);
+    expect(items.size).toBe(0);
+    expect(mail).toHaveLength(0);
+
+    answer(true);
+    expect((await submit('token')).statusCode).toBe(200);
+    expect(mail).toHaveLength(1);
+    const form = siteverify.mock.calls.at(-1)![1]!.body as URLSearchParams;
+    expect(Object.fromEntries(form)).toEqual({
+      secret: 'ts-secret',
+      response: 'token',
+      remoteip: '203.0.113.5',
+    });
+  } finally {
+    delete process.env.TURNSTILE_SECRET_KEY;
+    siteverify.mockRestore();
+  }
+});
+
 test('bad input is a 400, not a crash', async () => {
   for (const email of [5, 'nope', 'a@example.com, b@example.com', undefined]) {
     expect((await ask(email)).statusCode).toBe(400);

@@ -14,6 +14,7 @@ import {
   normalizeEmail,
 } from '../utils/otp';
 import { getSecret } from '../utils/secrets';
+import { verifyTurnstile } from '../utils/turnstile';
 
 const ddb = new DynamoDBClient({});
 const ses = new SESClient({});
@@ -101,6 +102,7 @@ async function claimSend(email: string, now: number) {
 export const handler = async (event: {
   body: string;
   headers?: Record<string, string>;
+  requestContext?: { identity?: { sourceIp?: string } };
 }) => {
   if (!tableName) throw new Error('Missing TABLE_NAME_OTPS');
 
@@ -115,8 +117,11 @@ export const handler = async (event: {
   });
 
   let email: string | null;
+  let turnstileToken: unknown;
   try {
-    email = normalizeEmail(JSON.parse(event.body)?.email);
+    const body = JSON.parse(event.body);
+    email = normalizeEmail(body?.email);
+    turnstileToken = body?.turnstileToken;
   } catch {
     return reply(400, 'Invalid JSON');
   }
@@ -125,6 +130,23 @@ export const handler = async (event: {
   if (!sesFromAddress) {
     console.error('SES_FROM_ADDRESS not configured');
     return reply(500, 'Email provider not configured');
+  }
+
+  // Checked before any limit is counted, so a script can't use up the sends
+  // for someone else's address. Off when no secret is configured.
+  const turnstileSecret = process.env.TURNSTILE_SECRET_KEY;
+  if (turnstileSecret) {
+    try {
+      const human = await verifyTurnstile(
+        turnstileSecret,
+        turnstileToken,
+        event.requestContext?.identity?.sourceIp
+      );
+      if (!human) return reply(403, 'Verification failed, please try again');
+    } catch (err) {
+      console.error('Turnstile check unavailable', err);
+      return reply(503, 'Verification unavailable, please try again');
+    }
   }
 
   try {

@@ -10,6 +10,7 @@ them, so create or copy them before building. Variables set in the shell work to
 | Variable       | Value                                          |
 | -------------- | ---------------------------------------------- |
 | `VITE_API_URL` | API Gateway URL (`RestApiUrl` output of `BackendStack`), without a trailing slash |
+| `VITE_TURNSTILE_SITE_KEY` | Optional. Cloudflare Turnstile site key for the login page |
 
 `packages/backend/.env` (`cdk synth`, `diff` and `deploy` fail if a required
 variable is empty):
@@ -23,7 +24,14 @@ variable is empty):
 | `FRONTEND_ORIGIN`        | no       | CORS origin (default `https://shouldntve.com`) |
 | `AUTH_ALLOWED_EMAILS`    | no       | Comma-separated emails allowed to sign in (empty: anyone) |
 | `ADMIN_EMAILS`           | no       | Comma-separated emails that can read and write all user records (empty: nobody; users see only their own) |
+| `TURNSTILE_SECRET_KEY`   | no       | Turnstile secret key; login requests are checked when set |
 | `SPORTS_RECIPIENT_EMAIL` | no       | Recipient of score emails              |
+
+### Turnstile (bot check on login)
+
+Create a widget for `shouldntve.com` in the Cloudflare dashboard, put its site
+key and secret key in the files above, and deploy the frontend and backend
+together. Set both or neither: a secret without a site key blocks all logins.
 
 ## Build
 

@@ -236,12 +236,15 @@ export class BackendStack extends cdk.Stack {
           SES_FROM_ADDRESS: env.SES_FROM_ADDRESS,
           FRONTEND_ORIGIN: frontendOrigin,
           AUTH_ALLOWED_EMAILS: process.env.AUTH_ALLOWED_EMAILS || '',
+          TURNSTILE_SECRET_KEY: process.env.TURNSTILE_SECRET_KEY || '',
         },
         bundling: {
           minify: true,
           externalModules: ['@aws-sdk/client-dynamodb'],
         },
         runtime: cdk.aws_lambda.Runtime.NODEJS_24_X,
+        // The 3s default is too tight for the Turnstile check plus sending mail.
+        timeout: cdk.Duration.seconds(15),
       }
     );
     otpTable.grantWriteData(postAuthRequestOtp);

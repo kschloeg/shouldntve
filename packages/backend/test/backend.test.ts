@@ -24,6 +24,17 @@ test('SQS Queue Created', () => {
   });
 });
 
+test('Auth endpoints are rate limited and logout is routed', () => {
+  const stack = new Backend.BackendStack(new cdk.App(), 'AuthStack');
+  const template = Template.fromStack(stack);
+
+  template.resourceCountIs('AWS::WAFv2::WebACL', 1);
+  template.resourceCountIs('AWS::WAFv2::WebACLAssociation', 1);
+  template.hasResourceProperties('AWS::ApiGateway::Resource', {
+    PathPart: 'logout',
+  });
+});
+
 test('Synth fails when required config is empty', () => {
   process.env.SES_FROM_ADDRESS = '';
   expect(() => new Backend.BackendStack(new cdk.App(), 'MissingConfigStack'))

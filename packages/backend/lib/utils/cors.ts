@@ -1,9 +1,9 @@
-export function getRequestOrigin(headers?: Record<string, string>) {
-  return (
-    (headers && (headers.Origin || headers.origin)) ||
-    process.env.FRONTEND_ORIGIN ||
-    '*'
-  );
+/**
+ * The only origin allowed to make credentialed requests. The caller's Origin
+ * header is deliberately ignored: echoing it back would let any site in.
+ */
+export function getRequestOrigin(_headers?: Record<string, string>) {
+  return process.env.FRONTEND_ORIGIN || 'https://shouldntve.com';
 }
 
 export function corsHeadersFromOrigin(

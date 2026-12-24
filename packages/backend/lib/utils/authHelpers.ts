@@ -1,38 +1,9 @@
-import {
-  SecretsManagerClient,
-  GetSecretValueCommand,
-} from '@aws-sdk/client-secrets-manager';
 import * as jwt from 'jsonwebtoken';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { corsHeadersFromOrigin } from './cors';
+import { getSecret } from './secrets';
 
-const secretsClient = new SecretsManagerClient({});
 const jwtSecretArn = process.env.JWT_SECRET_ARN;
-let cachedJwtSecret: string | undefined =
-  process.env.JWT_SECRET || 'dev_jwt_secret';
-
-export async function loadJwtSecret() {
-  if (
-    jwtSecretArn &&
-    (!cachedJwtSecret || cachedJwtSecret === 'dev_jwt_secret')
-  ) {
-    try {
-      const sec = await secretsClient.send(
-        new GetSecretValueCommand({ SecretId: jwtSecretArn })
-      );
-      if (sec.SecretString) {
-        try {
-          const parsed = JSON.parse(sec.SecretString);
-          cachedJwtSecret = parsed.jwt || sec.SecretString;
-        } catch (e) {
-          cachedJwtSecret = sec.SecretString;
-        }
-      }
-    } catch (err) {
-      console.error('Failed to load JWT secret', err);
-    }
-  }
-}
 
 export function parseCookies(cookieHeader?: string) {
   const out: Record<string, string> = {};
@@ -47,14 +18,16 @@ export function parseCookies(cookieHeader?: string) {
 export async function getSubjectFromHeaders(
   headers?: Record<string, string> | undefined
 ): Promise<string | null> {
-  await loadJwtSecret();
   const cookieHeader = headers?.cookie || headers?.Cookie;
-  const cookies = parseCookies(cookieHeader);
-  const token = cookies['auth_token'] || null;
-  if (!token) return null;
   try {
-    const payload = jwt.verify(token, cachedJwtSecret as string) as any;
-    return payload.sub as string;
+    const token = parseCookies(cookieHeader)['auth_token'];
+    if (!token) return null;
+    // No default secret: if it can't be loaded, nothing is authorized.
+    const secret = await getSecret(jwtSecretArn, 'jwt');
+    const payload = jwt.verify(token, secret, {
+      algorithms: ['HS256'],
+    }) as jwt.JwtPayload;
+    return payload.sub || null;
   } catch (err) {
     console.error('auth: invalid token', err);
     return null;

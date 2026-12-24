@@ -33,7 +33,7 @@ export default function useAuth() {
     };
   }, []);
 
-  const requestOtp = async (body: { phone?: string; email?: string }) => {
+  const requestOtp = async (body: { email: string }) => {
     const res = await apiFetch(
       `${import.meta.env.VITE_API_URL}/auth/request-otp`,
       {
@@ -46,11 +46,7 @@ export default function useAuth() {
     return res;
   };
 
-  const verifyOtp = async (body: {
-    phone?: string;
-    email?: string;
-    code: string;
-  }) => {
+  const verifyOtp = async (body: { challengeId: string; code: string }) => {
     const res = await apiFetch(
       `${import.meta.env.VITE_API_URL}/auth/verify-otp`,
       {

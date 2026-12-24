@@ -9,6 +9,9 @@ import CircularProgress from '@mui/material/CircularProgress';
 import Layout from './Layout';
 import { useNavigate } from 'react-router-dom';
 
+// Kept in sessionStorage so a reload (e.g. after checking mail) doesn't lose it.
+const CHALLENGE_KEY = 'otpChallengeId';
+
 export default function LoginPage() {
   const [authEmail, setAuthEmail] = React.useState('');
   const [otpCode, setOtpCode] = React.useState('');
@@ -29,6 +32,8 @@ export default function LoginPage() {
         showSnackbar?.(`Request failed: ${res.status} ${txt}`, 'error');
         return;
       }
+      const { challengeId } = await res.json();
+      sessionStorage.setItem(CHALLENGE_KEY, challengeId);
       showSnackbar?.('OTP requested — check your email', 'success');
     } catch (e) {
       console.error('requestOtp error', e);
@@ -38,15 +43,24 @@ export default function LoginPage() {
   };
 
   const verifyOtp = async () => {
+    const challengeId = sessionStorage.getItem(CHALLENGE_KEY);
+    if (!challengeId) {
+      showSnackbar?.('Request a code first', 'error');
+      return;
+    }
     try {
       setVerifyingOtp(true);
-      const result = await authVerifyOtp({ email: authEmail, code: otpCode });
+      const result = await authVerifyOtp({
+        challengeId,
+        code: otpCode.trim(),
+      });
       setVerifyingOtp(false);
       if (!result.ok) {
         const txt = await result.res.text();
         showSnackbar?.(`Verify failed: ${result.res.status} ${txt}`, 'error');
         return;
       }
+      sessionStorage.removeItem(CHALLENGE_KEY);
       showSnackbar?.('Verified — redirecting...', 'success');
       setAuthEmail('');
       setOtpCode('');

@@ -1,48 +1,101 @@
-import { SNSClient, PublishCommand } from '@aws-sdk/client-sns';
 import { SESClient, SendEmailCommand } from '@aws-sdk/client-ses';
 import {
   DynamoDBClient,
   PutItemCommand,
-  GetItemCommand,
   UpdateItemCommand,
 } from '@aws-sdk/client-dynamodb';
-import {
-  SecretsManagerClient,
-  GetSecretValueCommand,
-} from '@aws-sdk/client-secrets-manager';
 import * as crypto from 'crypto';
 import { getRequestOrigin, corsHeadersFromOrigin } from '../utils/cors';
+import {
+  OTP_TTL_SECONDS,
+  challengeKey,
+  generateOtp,
+  hashOtp,
+  normalizeEmail,
+} from '../utils/otp';
+import { getSecret } from '../utils/secrets';
 
-const sns = new SNSClient({});
 const ddb = new DynamoDBClient({});
 const ses = new SESClient({});
 
-const OTP_TTL_SECONDS = 5 * 60; // 5 minutes
-const OTP_LENGTH = 6;
+// Per email address. Together with the per-challenge attempt limit these cap
+// how many codes can be guessed, and how much mail one address can receive.
+const SEND_COOLDOWN_SECONDS = 60;
+const MAX_SENDS_PER_HOUR = 5;
+const MAX_SENDS_PER_DAY = 10;
 
 const tableName = process.env.TABLE_NAME_OTPS;
 const otpSecretArn = process.env.OTP_SECRET_ARN;
-const secretsClient = new SecretsManagerClient({});
-let cachedOtpSecret: string | undefined = process.env.OTP_SECRET;
-const snsSenderId = process.env.SNS_SENDER_ID || 'Auth';
-const sesFromAddress = process.env.SES_FROM_ADDRESS || undefined;
+const sesFromAddress = process.env.SES_FROM_ADDRESS;
+// Comma-separated. Empty means anyone can sign in.
+const allowedEmails = (process.env.AUTH_ALLOWED_EMAILS || '')
+  .split(',')
+  .map((e) => e.trim().toLowerCase())
+  .filter(Boolean);
 
-function generateOtp() {
-  let otp = '';
-  for (let i = 0; i < OTP_LENGTH; i++) {
-    otp += Math.floor(Math.random() * 10).toString();
+function isConditionFailure(err: unknown) {
+  return (err as Error)?.name === 'ConditionalCheckFailedException';
+}
+
+async function countSend(
+  email: string,
+  window: string,
+  max: number,
+  expiresAt: number
+) {
+  await ddb.send(
+    new UpdateItemCommand({
+      TableName: tableName,
+      Key: { PK: { S: `EMAIL#${email}` }, SK: { S: `SEND#${window}` } },
+      UpdateExpression: 'ADD #s :one SET #e = :exp',
+      ConditionExpression: 'attribute_not_exists(#s) OR #s < :max',
+      ExpressionAttributeNames: { '#s': 'sends', '#e': 'expiresAt' },
+      ExpressionAttributeValues: {
+        ':one': { N: '1' },
+        ':max': { N: String(max) },
+        ':exp': { N: String(expiresAt) },
+      },
+    })
+  );
+}
+
+/**
+ * Atomically claim one send for this address. Returns false if a limit is hit.
+ * Every check is a conditional write, so parallel requests can't slip past.
+ */
+async function claimSend(email: string, now: number) {
+  const iso = new Date(now * 1000).toISOString();
+  try {
+    await ddb.send(
+      new PutItemCommand({
+        TableName: tableName,
+        Item: {
+          PK: { S: `EMAIL#${email}` },
+          SK: { S: 'SEND#COOLDOWN' },
+          expiresAt: { N: String(now + SEND_COOLDOWN_SECONDS) },
+        },
+        ConditionExpression: 'attribute_not_exists(PK) OR #e <= :now',
+        ExpressionAttributeNames: { '#e': 'expiresAt' },
+        ExpressionAttributeValues: { ':now': { N: String(now) } },
+      })
+    );
+    await countSend(
+      email,
+      `HOUR#${iso.slice(0, 13)}`,
+      MAX_SENDS_PER_HOUR,
+      now + 3600
+    );
+    await countSend(
+      email,
+      `DAY#${iso.slice(0, 10)}`,
+      MAX_SENDS_PER_DAY,
+      now + 86400
+    );
+    return true;
+  } catch (err) {
+    if (isConditionFailure(err)) return false;
+    throw err;
   }
-  return otp;
-}
-
-function hashOtp(otp: string) {
-  if (!cachedOtpSecret) throw new Error('Missing OTP_SECRET');
-  return crypto.createHmac('sha256', cachedOtpSecret).update(otp).digest('hex');
-}
-
-function normalizePhone(phone: string) {
-  // naive normalization: remove spaces and dots
-  return phone.replace(/[^+0-9]/g, '');
 }
 
 export const handler = async (event: {
@@ -51,220 +104,83 @@ export const handler = async (event: {
 }) => {
   if (!tableName) throw new Error('Missing TABLE_NAME_OTPS');
 
-  let body: { phone?: string; email?: string } = {};
   const origin = getRequestOrigin(event.headers);
+  const reply = (statusCode: number, body: string | object) => ({
+    statusCode,
+    body: typeof body === 'string' ? body : JSON.stringify(body),
+    headers: corsHeadersFromOrigin(
+      origin,
+      typeof body === 'string' ? 'text/plain' : 'application/json'
+    ),
+  });
+
+  let email: string | null;
+  try {
+    email = normalizeEmail(JSON.parse(event.body)?.email);
+  } catch {
+    return reply(400, 'Invalid JSON');
+  }
+  if (!email) return reply(400, 'Missing or invalid email');
+
+  if (!sesFromAddress) {
+    console.error('SES_FROM_ADDRESS not configured');
+    return reply(500, 'Email provider not configured');
+  }
 
   try {
-    body = JSON.parse(event.body);
-  } catch (err) {
-    return {
-      statusCode: 400,
-      body: 'Invalid JSON',
-      headers: corsHeadersFromOrigin(origin, 'text/plain'),
-    };
-  }
+    const secret = await getSecret(otpSecretArn, 'otp');
+    const now = Math.floor(Date.now() / 1000);
 
-  if (!body.phone && !body.email) {
-    return {
-      statusCode: 400,
-      body: 'Missing phone or email',
-      headers: corsHeadersFromOrigin(origin, 'text/plain'),
-    };
-  }
+    // Limits apply before the allowlist so both kinds of address look alike.
+    if (!(await claimSend(email, now))) return reply(429, 'Too many requests');
 
-  // determine identity (PHONE or EMAIL) and normalized identifier
-  let idType: 'PHONE' | 'EMAIL';
-  let identifier: string;
-  let phone: string | undefined;
-  if (body.email) {
-    idType = 'EMAIL';
-    identifier = (body.email as string).trim().toLowerCase();
-  } else {
-    idType = 'PHONE';
-    phone = normalizePhone(body.phone as string);
-    identifier = phone;
-  }
+    const challengeId = crypto.randomUUID();
+    const success = { status: 'ok', challengeId };
 
-  // rate limit: check if an OTP exists and is recent
-  try {
-    const get = await ddb.send(
-      new GetItemCommand({
-        TableName: tableName,
-        Key: { PK: { S: `${idType}#${identifier}` }, SK: { S: 'OTP' } },
-      })
-    );
-
-    if (get.Item && get.Item.expiresAt && get.Item.createdAt) {
-      const createdAt = parseInt(get.Item.createdAt.N || '0', 10);
-      const now = Math.floor(Date.now() / 1000);
-      if (now - createdAt < 60) {
-        return {
-          statusCode: 429,
-          body: 'Too many requests',
-          headers: corsHeadersFromOrigin(origin, 'text/plain'),
-        };
-      }
+    // Same response as success, so the allowlist can't be probed.
+    if (allowedEmails.length > 0 && !allowedEmails.includes(email)) {
+      return reply(200, success);
     }
-  } catch (err) {
-    console.error('Error checking existing OTP', err);
-  }
 
-  const otp = generateOtp();
-  // load secret if ARN provided and not cached
-  if (otpSecretArn && !cachedOtpSecret) {
-    try {
-      const sec = await secretsClient.send(
-        new GetSecretValueCommand({ SecretId: otpSecretArn })
-      );
-      if (sec.SecretString) {
-        try {
-          const parsed = JSON.parse(sec.SecretString);
-          cachedOtpSecret = parsed.otp || sec.SecretString;
-        } catch (e) {
-          cachedOtpSecret = sec.SecretString;
-        }
-      }
-    } catch (err) {
-      console.error('Failed to load OTP secret', err);
-    }
-  }
-
-  const otpHash = hashOtp(otp);
-  const now = Math.floor(Date.now() / 1000);
-  const expiresAt = now + OTP_TTL_SECONDS;
-
-  try {
+    const code = generateOtp();
     await ddb.send(
       new PutItemCommand({
         TableName: tableName,
         Item: {
-          PK: { S: `${idType}#${identifier}` },
-          SK: { S: 'OTP' },
-          otpHash: { S: otpHash },
+          ...challengeKey(challengeId),
+          email: { S: email },
+          otpHash: { S: hashOtp(secret, challengeId, code) },
           attempts: { N: '0' },
-          createdAt: { N: now.toString() },
-          expiresAt: { N: expiresAt.toString() },
+          expiresAt: { N: String(now + OTP_TTL_SECONDS) },
         },
       })
     );
 
-    // if email provided and USERS_TABLE is configured, ensure minimal user record exists
-    const usersTable = process.env.USERS_TABLE;
-    if (body.email && usersTable) {
-      try {
-        const id = (body.email as string).trim().toLowerCase();
-        await ddb.send(
-          new UpdateItemCommand({
-            TableName: usersTable,
-            Key: { PK: { S: 'USER' }, SK: { S: id } },
-            UpdateExpression: 'SET #e = if_not_exists(#e, :email)',
-            ExpressionAttributeNames: { '#e': 'email' },
-            ExpressionAttributeValues: { ':email': { S: id } },
-            ReturnValues: 'NONE',
-          })
-        );
-      } catch (err) {
-        console.error('Failed to upsert user on requestOtp', err);
-      }
+    try {
+      const sent = await ses.send(
+        new SendEmailCommand({
+          Destination: { ToAddresses: [email] },
+          Message: {
+            Body: {
+              Html: {
+                Data: `<p>Your login code is: <strong>${code}</strong></p>`,
+              },
+              Text: { Data: `Your login code is: ${code}` },
+            },
+            Subject: { Data: 'Your shouldntve login code' },
+          },
+          Source: sesFromAddress,
+        })
+      );
+      console.info('Sent login code', { messageId: sent.MessageId });
+    } catch (err) {
+      console.error('SES send failed', err);
+      return reply(502, 'Email provider send failed');
     }
 
-    // send SMS or Email depending on input
-    if (body.email) {
-      const email = (body.email as string).trim();
-      const subject = 'Your shouldntve login code';
-      const htmlBody = `<p>Your login code is: <strong>${otp}</strong></p>`;
-      const textBody = `Your login code is: ${otp}`;
-      if (!sesFromAddress) {
-        console.error('SES_FROM_ADDRESS not configured');
-        return {
-          statusCode: 500,
-          body: 'Email provider not configured',
-          headers: corsHeadersFromOrigin(origin, 'text/plain'),
-        };
-      }
-      try {
-        console.info('Attempting SES send', {
-          to: email,
-          from: sesFromAddress,
-          idType,
-          identifier,
-        });
-        const sendRes = await ses.send(
-          new SendEmailCommand({
-            Destination: { ToAddresses: [email] },
-            Message: {
-              Body: {
-                Html: { Data: htmlBody },
-                Text: { Data: textBody },
-              },
-              Subject: { Data: subject },
-            },
-            Source: sesFromAddress,
-          })
-        );
-        const masked = otp.replace(/.(?=.{2})/g, '*');
-        console.info('Sent OTP via SES', {
-          email,
-          otp: masked,
-          messageId: sendRes.MessageId,
-          sendRes,
-        });
-      } catch (err: any) {
-        // log detailed error info to CloudWatch for debugging
-        console.error('SES send failed', {
-          error: err?.name || null,
-          message: err?.message || err,
-          code: err?.Code || err?.code || null,
-          stack: err?.stack || null,
-          to: email,
-          from: sesFromAddress,
-        });
-        return {
-          statusCode: 502,
-          body: 'Email provider send failed',
-          headers: corsHeadersFromOrigin(origin, 'text/plain'),
-        };
-      }
-    } else {
-      // send SMS
-      const msg = `Your login code is: ${otp}`;
-      try {
-        const publishRes = await sns.send(
-          new PublishCommand({
-            PhoneNumber: phone,
-            Message: msg,
-            MessageAttributes: {
-              'AWS.SNS.SMS.SenderID': {
-                DataType: 'String',
-                StringValue: snsSenderId,
-              },
-            },
-          })
-        );
-        // mask OTP in logs
-        const masked = otp.replace(/.(?=.{2})/g, '*');
-        console.info('Sent OTP', {
-          phone,
-          otp: masked,
-          messageId: publishRes.MessageId,
-        });
-      } catch (err) {
-        console.error('SNS publish failed', err);
-        throw err;
-      }
-    }
-
-    return {
-      statusCode: 200,
-      body: JSON.stringify({ status: 'ok' }),
-      headers: corsHeadersFromOrigin(origin, 'application/json'),
-    };
+    return reply(200, success);
   } catch (err) {
-    console.error('Error creating OTP', err);
-    return {
-      statusCode: 500,
-      body: 'Internal server error',
-      headers: corsHeadersFromOrigin(origin, 'text/plain'),
-    };
+    console.error('requestOtp failed', err);
+    return reply(500, 'Internal server error');
   }
 };

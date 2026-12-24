@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 
@@ -19,4 +20,8 @@ const requireApiUrl: Plugin = {
 // https://vitejs.dev/config/
 export default defineConfig({
   plugins: [react(), requireApiUrl],
+  test: {
+    environment: 'jsdom',
+    env: { VITE_API_URL: 'https://api.test' },
+  },
 })

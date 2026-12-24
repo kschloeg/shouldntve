@@ -4,11 +4,34 @@ import * as sqs from 'aws-cdk-lib/aws-sqs';
 import { Construct } from 'constructs';
 import { join } from 'path';
 
+// Deploying without these succeeds but leaves features silently broken.
+const REQUIRED_ENV_VARS = [
+  'SES_FROM_ADDRESS', // login OTP and sports score emails
+  'ANTHROPIC_API_KEY', // psychic predictions
+  'PEXELS_API_KEY', // psychic pictures
+  'API_SPORTS_KEY', // sports scores
+] as const;
+
+function requireEnv(): Record<(typeof REQUIRED_ENV_VARS)[number], string> {
+  const missing = REQUIRED_ENV_VARS.filter((name) => !process.env[name]?.trim());
+  if (missing.length > 0) {
+    throw new Error(
+      `Missing required deploy config: ${missing.join(', ')}. ` +
+        'Set them in packages/backend/.env (gitignored, so a new clone or ' +
+        'git worktree does not have it) or in the environment. See README.md.'
+    );
+  }
+  return Object.fromEntries(
+    REQUIRED_ENV_VARS.map((name) => [name, process.env[name] as string])
+  ) as Record<(typeof REQUIRED_ENV_VARS)[number], string>;
+}
+
 export class BackendStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props?: cdk.StackProps) {
     super(scope, id, props);
 
     dotenv.config({ path: `${__dirname}/../.env` });
+    const env = requireEnv();
 
     const queue = new sqs.Queue(this, 'MyQueue', {
       visibilityTimeout: cdk.Duration.seconds(300),
@@ -181,7 +204,7 @@ export class BackendStack extends cdk.Stack {
         environment: {
           TABLE_NAME_OTPS: otpTable.tableName,
           OTP_SECRET_ARN: otpSecret.secretArn,
-          SES_FROM_ADDRESS: process.env.SES_FROM_ADDRESS || '',
+          SES_FROM_ADDRESS: env.SES_FROM_ADDRESS,
           FRONTEND_ORIGIN: frontendOrigin,
         },
         bundling: {
@@ -218,7 +241,7 @@ export class BackendStack extends cdk.Stack {
           OTP_SECRET_ARN: otpSecret.secretArn,
           JWT_SECRET_ARN: jwtSecret.secretArn,
           MAX_AUTHS_PER_DAY: process.env.MAX_AUTHS_PER_DAY || '4',
-          SES_FROM_ADDRESS: process.env.SES_FROM_ADDRESS || '',
+          SES_FROM_ADDRESS: env.SES_FROM_ADDRESS,
           FRONTEND_ORIGIN: frontendOrigin,
         },
         bundling: {
@@ -311,8 +334,8 @@ export class BackendStack extends cdk.Stack {
         handler: 'handler',
         environment: {
           RECIPIENT_EMAIL: process.env.SPORTS_RECIPIENT_EMAIL || 'kschloeg@gmail.com',
-          SES_FROM_ADDRESS: process.env.SES_FROM_ADDRESS || '',
-          API_SPORTS_KEY: process.env.API_SPORTS_KEY || '',
+          SES_FROM_ADDRESS: env.SES_FROM_ADDRESS,
+          API_SPORTS_KEY: env.API_SPORTS_KEY,
         },
         bundling: {
           minify: true,
@@ -465,7 +488,7 @@ export class BackendStack extends cdk.Stack {
         handler: 'handler',
         environment: {
           TABLE_NAME: psychicTable.tableName,
-          PEXELS_API_KEY: process.env.PEXELS_API_KEY || '',
+          PEXELS_API_KEY: env.PEXELS_API_KEY,
           FRONTEND_ORIGIN: frontendOrigin,
           JWT_SECRET_ARN: jwtSecret.secretArn,
         },
@@ -489,7 +512,7 @@ export class BackendStack extends cdk.Stack {
         handler: 'handler',
         environment: {
           TABLE_NAME: psychicTable.tableName,
-          ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY || '',
+          ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY,
           FRONTEND_ORIGIN: frontendOrigin,
           JWT_SECRET_ARN: jwtSecret.secretArn,
         },
@@ -605,7 +628,7 @@ export class BackendStack extends cdk.Stack {
         handler: 'handler',
         environment: {
           TABLE_NAME: psychicTable.tableName,
-          ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY || '',
+          ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY,
           FRONTEND_ORIGIN: frontendOrigin,
         },
         bundling: {

@@ -22,7 +22,7 @@ import { requireAuth } from '../../utils/authHelpers';
 export const handler = async (
   event: APIGatewayProxyEvent
 ): Promise<APIGatewayProxyResult> => {
-  console.log('Creating psychic prediction', event);
+  console.log('Creating psychic prediction');
 
   const origin = getRequestOrigin(event.headers as Record<string, string>);
 

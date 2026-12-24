@@ -24,7 +24,6 @@ export const handler = async (
   event: APIGatewayProxyEvent
 ): Promise<APIGatewayProxyResult> => {
   console.log(`[postPsychicPredict v${VERSION}] Starting request`);
-  console.log('Event:', JSON.stringify(event, null, 2));
 
   const origin = getRequestOrigin(event.headers as Record<string, string>);
 

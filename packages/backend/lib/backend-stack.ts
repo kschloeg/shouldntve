@@ -120,15 +120,21 @@ export class BackendStack extends cdk.Stack {
         environment: {
           TABLE_NAME: table.tableName,
           FRONTEND_ORIGIN: frontendOrigin,
+          JWT_SECRET_ARN: jwtSecret.secretArn,
+          ADMIN_EMAILS: process.env.ADMIN_EMAILS || '',
         },
         bundling: {
           minify: true,
-          externalModules: ['@aws-sdk/client-dynamodb'],
+          externalModules: [
+            '@aws-sdk/client-dynamodb',
+            '@aws-sdk/client-secrets-manager',
+          ],
         },
         runtime: cdk.aws_lambda.Runtime.NODEJS_24_X,
       }
     );
     table.grantReadData(getUsers);
+    jwtSecret.grantRead(getUsers);
     users.addMethod('GET', new cdk.aws_apigateway.LambdaIntegration(getUsers));
 
     const getProtected = new cdk.aws_lambda_nodejs.NodejsFunction(
@@ -173,15 +179,21 @@ export class BackendStack extends cdk.Stack {
         environment: {
           TABLE_NAME: table.tableName,
           FRONTEND_ORIGIN: frontendOrigin,
+          JWT_SECRET_ARN: jwtSecret.secretArn,
+          ADMIN_EMAILS: process.env.ADMIN_EMAILS || '',
         },
         bundling: {
           minify: true,
-          externalModules: ['@aws-sdk/client-dynamodb'],
+          externalModules: [
+            '@aws-sdk/client-dynamodb',
+            '@aws-sdk/client-secrets-manager',
+          ],
         },
         runtime: cdk.aws_lambda.Runtime.NODEJS_24_X,
       }
     );
     table.grantWriteData(postUsers);
+    jwtSecret.grantRead(postUsers);
     users.addMethod(
       'POST',
       new cdk.aws_apigateway.LambdaIntegration(postUsers)
@@ -682,16 +694,21 @@ export class BackendStack extends cdk.Stack {
           TABLE_NAME: psychicTable.tableName,
           ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY,
           FRONTEND_ORIGIN: frontendOrigin,
+          JWT_SECRET_ARN: jwtSecret.secretArn,
         },
         bundling: {
           minify: true,
-          externalModules: ['@aws-sdk/client-dynamodb'],
+          externalModules: [
+            '@aws-sdk/client-dynamodb',
+            '@aws-sdk/client-secrets-manager',
+          ],
         },
         runtime: cdk.aws_lambda.Runtime.NODEJS_24_X,
         timeout: cdk.Duration.seconds(60),
       }
     );
     psychicTable.grantReadData(postPsychicTest);
+    jwtSecret.grantRead(postPsychicTest);
 
     // Set up API Gateway resources
     const psychicResource = api.root.addResource('psychic');

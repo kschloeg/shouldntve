@@ -4,8 +4,6 @@ import { corsHeadersFromOrigin, getRequestOrigin } from '../../utils/cors';
 import { requireAuth } from '../../utils/authHelpers';
 
 export const handler: APIGatewayProxyHandler = async (event) => {
-  console.log('getPolymarketSearch event:', JSON.stringify(event));
-
   const origin = getRequestOrigin(event.headers as Record<string, string>);
 
   const auth = await requireAuth(event.headers as Record<string, string>, origin);

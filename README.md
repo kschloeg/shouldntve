@@ -22,6 +22,7 @@ variable is empty):
 | `API_SPORTS_KEY`         | yes      | Sports scores                          |
 | `FRONTEND_ORIGIN`        | no       | CORS origin (default `https://shouldntve.com`) |
 | `AUTH_ALLOWED_EMAILS`    | no       | Comma-separated emails allowed to sign in (empty: anyone) |
+| `ADMIN_EMAILS`           | no       | Comma-separated emails that can read and write all user records (empty: nobody; users see only their own) |
 | `SPORTS_RECIPIENT_EMAIL` | no       | Recipient of score emails              |
 
 ## Build

@@ -1,5 +1,8 @@
+import { APIGatewayProxyResult } from 'aws-lambda';
 import { DynamoDBClient, PutItemCommand } from '@aws-sdk/client-dynamodb';
 import { getRequestOrigin, corsHeadersFromOrigin } from '../utils/cors';
+import { requireAuth } from '../utils/authHelpers';
+import { isAdmin } from '../utils/admins';
 
 const client = new DynamoDBClient({});
 
@@ -12,16 +15,21 @@ export interface User {
 
 export const handler = async (event: {
   body: string;
+  headers?: Record<string, string>;
 }): Promise<{
   statusCode: number;
   body: string;
-  headers?: Record<string, string>;
+  headers?: APIGatewayProxyResult['headers'];
 }> => {
   const tableName = process.env.TABLE_NAME;
 
   if (!tableName) {
     throw new Error('Missing TABLE_NAME');
   }
+
+  const origin = getRequestOrigin(event.headers);
+  const auth = await requireAuth(event.headers, origin);
+  if (!auth.authorized) return auth.response;
 
   let user: User = {
     email: '',
@@ -49,6 +57,14 @@ export const handler = async (event: {
     };
   }
 
+  if (user.email !== auth.subject && !isAdmin(auth.subject)) {
+    return {
+      statusCode: 403,
+      body: 'Forbidden',
+      headers: corsHeadersFromOrigin(origin, 'application/json'),
+    };
+  }
+
   try {
     await client.send(
       new PutItemCommand({
@@ -63,7 +79,6 @@ export const handler = async (event: {
       })
     );
 
-    const origin = getRequestOrigin((event as any).headers);
     return {
       statusCode: 200,
       body: 'User created',

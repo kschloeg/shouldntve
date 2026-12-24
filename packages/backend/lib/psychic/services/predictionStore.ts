@@ -5,6 +5,7 @@ import {
   GetCommand,
   UpdateCommand,
   QueryCommand,
+  QueryCommandOutput,
   DeleteCommand,
 } from '@aws-sdk/lib-dynamodb';
 import { v4 as uuidv4 } from 'uuid';
@@ -89,7 +90,6 @@ export class PredictionStore {
   async updatePredictionGuess(
     predictionId: string,
     predictionText: string | undefined,
-    predictionSketchUrl: string | undefined,
     matchedTeam: string | undefined,
     confidenceScore: number,
     reasoning?: string,
@@ -106,7 +106,7 @@ export class PredictionStore {
           SK: `METADATA`,
         },
         UpdateExpression:
-          'SET #status = :status, predictionText = :predictionText, predictionSketchUrl = :predictionSketchUrl, ' +
+          'SET #status = :status, predictionText = :predictionText, ' +
           'predictionTimestamp = :predictionTimestamp, matchedTeam = :matchedTeam, confidenceScore = :confidenceScore, ' +
           'reasoning = :reasoning, picture1Analysis = :picture1Analysis, picture2Analysis = :picture2Analysis, ' +
           'updatedAt = :updatedAt',
@@ -116,7 +116,6 @@ export class PredictionStore {
         ExpressionAttributeValues: {
           ':status': 'prediction_made' as PredictionStatus,
           ':predictionText': predictionText || null,
-          ':predictionSketchUrl': predictionSketchUrl || null,
           ':predictionTimestamp': now,
           ':matchedTeam': matchedTeam || null,
           ':confidenceScore': confidenceScore,
@@ -179,31 +178,38 @@ export class PredictionStore {
   }
 
   /**
-   * List recent predictions
+   * List recent predictions, newest first. With createdBy, only that user's.
    */
-  async listPredictions(limit: number = 50): Promise<PsychicPrediction[]> {
-    // Note: This will need a GSI in production for efficient querying
-    // For now, we'll use a scan which works for small datasets
-    const result = await this.docClient.send(
-      new QueryCommand({
-        TableName: this.tableName,
-        IndexName: 'GSI1', // This would need to be created
-        KeyConditionExpression: 'GSI1PK = :gsi1pk',
-        ExpressionAttributeValues: {
-          ':gsi1pk': 'PREDICTIONS',
-        },
-        ScanIndexForward: false, // Most recent first
-        Limit: limit,
-      })
-    );
+  async listPredictions(
+    limit: number = 50,
+    createdBy?: string
+  ): Promise<PsychicPrediction[]> {
+    const found: PsychicPrediction[] = [];
+    let startKey: Record<string, any> | undefined;
 
-    if (!result.Items) {
-      return [];
-    }
+    // A filter applies after DynamoDB reads a page, so keep reading pages.
+    do {
+      const result: QueryCommandOutput = await this.docClient.send(
+        new QueryCommand({
+          TableName: this.tableName,
+          IndexName: 'GSI1',
+          KeyConditionExpression: 'GSI1PK = :gsi1pk',
+          ...(createdBy && { FilterExpression: 'createdBy = :createdBy' }),
+          ExpressionAttributeValues: {
+            ':gsi1pk': 'PREDICTIONS',
+            ...(createdBy && { ':createdBy': createdBy }),
+          },
+          ScanIndexForward: false,
+          ExclusiveStartKey: startKey,
+        })
+      );
+      for (const item of result.Items || []) {
+        const { PK, SK, GSI1PK, GSI1SK, ...prediction } = item;
+        found.push(prediction as PsychicPrediction);
+      }
+      startKey = result.LastEvaluatedKey;
+    } while (startKey && found.length < limit);
 
-    return result.Items.map((item) => {
-      const { PK, SK, GSI1PK, GSI1SK, ...prediction } = item;
-      return prediction as PsychicPrediction;
-    });
+    return found.slice(0, limit);
   }
 }

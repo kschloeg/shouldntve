@@ -51,7 +51,6 @@ interface PsychicPrediction {
   revealedPicture?: PsychicPicture; // Only present after reveal
   team1PictureId?: string;
   predictionText?: string;
-  predictionSketchUrl?: string;
   matchedTeam?: string;
   confidenceScore?: number;
   reasoning?: string;
@@ -59,6 +58,7 @@ interface PsychicPrediction {
   picture2Analysis?: string;
   winningTeam?: string;
   revealedPictureId?: string;
+  canManage?: boolean; // the creator or an admin
 }
 
 const steps = ['Create Prediction', 'Make Prediction', 'Reveal Result'];
@@ -576,7 +576,7 @@ export default function PsychicPage() {
               </CardContent>
             </Card>
 
-            {!showPictures ? (
+            {!prediction.canManage ? null : !showPictures ? (
               <Box sx={{ mt: 3 }}>
                 <Alert severity="warning" sx={{ mb: 2 }}>
                   Pictures are hidden to avoid influencing your prediction. Only
@@ -761,7 +761,11 @@ export default function PsychicPage() {
               </Box>
             )}
 
-            {prediction.status !== 'revealed' ? (
+            {prediction.status !== 'revealed' && !prediction.canManage ? (
+              <Alert severity="info" sx={{ mb: 3 }}>
+                The person who created this prediction will reveal the picture.
+              </Alert>
+            ) : prediction.status !== 'revealed' ? (
               <Card sx={{ mb: 3 }}>
                 <CardContent>
                   <Typography variant="h6" sx={{ mb: 2 }}>

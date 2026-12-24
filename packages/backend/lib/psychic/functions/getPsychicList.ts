@@ -3,11 +3,12 @@ import { ListPredictionsResponse } from '../types/psychic';
 import { PredictionStore } from '../services/predictionStore';
 import { corsHeadersFromOrigin, getRequestOrigin } from '../../utils/cors';
 import { requireAuth } from '../../utils/authHelpers';
+import { isAdmin } from '../../utils/admins';
 
 /**
  * GET /psychic
  *
- * Lists recent psychic predictions.
+ * Lists the caller's recent predictions. Admins see everyone's.
  */
 export const handler = async (
   event: APIGatewayProxyEvent
@@ -20,15 +21,17 @@ export const handler = async (
   if (!auth.authorized) return auth.response;
 
   try {
-    const limit = event.queryStringParameters?.limit
-      ? parseInt(event.queryStringParameters.limit)
-      : 50;
+    const requested = parseInt(event.queryStringParameters?.limit || '', 10);
+    const limit = requested > 0 ? Math.min(requested, 100) : 50;
 
     const store = new PredictionStore(process.env.TABLE_NAME || '');
-    const predictions = await store.listPredictions(limit);
+    const predictions = await store.listPredictions(
+      limit,
+      isAdmin(auth.subject) ? undefined : auth.subject
+    );
 
     // Remove picture data from all predictions to prevent leaking
-    const safePredictions = predictions.map(pred => {
+    const safePredictions = predictions.map(({ createdBy, ...pred }) => {
       if (pred.status === 'revealed' && pred.revealedPictureId) {
         // For revealed predictions, only include the revealed picture
         const revealedPicture = pred.revealedPictureId === pred.picture1.id

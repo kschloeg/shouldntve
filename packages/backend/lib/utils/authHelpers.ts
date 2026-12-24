@@ -1,6 +1,6 @@
 import * as jwt from 'jsonwebtoken';
 import { APIGatewayProxyResult } from 'aws-lambda';
-import { corsHeadersFromOrigin } from './cors';
+import { corsHeadersFromOrigin, isForeignOrigin } from './cors';
 import { getSecret } from './secrets';
 
 const jwtSecretArn = process.env.JWT_SECRET_ARN;
@@ -18,6 +18,8 @@ export function parseCookies(cookieHeader?: string) {
 export async function getSubjectFromHeaders(
   headers?: Record<string, string> | undefined
 ): Promise<string | null> {
+  // Ignore the cookie on requests another site made the browser send.
+  if (isForeignOrigin(headers)) return null;
   const cookieHeader = headers?.cookie || headers?.Cookie;
   try {
     const token = parseCookies(cookieHeader)['auth_token'];

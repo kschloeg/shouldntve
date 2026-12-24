@@ -1,5 +1,6 @@
 import { getSubjectFromHeaders } from '../utils/authHelpers';
 import { getRequestOrigin, corsHeadersFromOrigin } from '../utils/cors';
+import { isAdmin } from '../utils/admins';
 
 export const handler = async (event: { headers?: Record<string, string> }) => {
   const headers = event.headers || {};
@@ -16,7 +17,7 @@ export const handler = async (event: { headers?: Record<string, string> }) => {
 
   return {
     statusCode: 200,
-    body: JSON.stringify({ sub: subject }),
+    body: JSON.stringify({ sub: subject, isAdmin: isAdmin(subject) }),
     headers: { ...corsHeadersFromOrigin(origin, 'application/json') },
   };
 };

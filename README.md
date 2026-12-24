@@ -23,7 +23,9 @@ variable is empty):
 | `API_SPORTS_KEY`         | yes      | Sports scores                          |
 | `FRONTEND_ORIGIN`        | no       | CORS origin (default `https://shouldntve.com`) |
 | `AUTH_ALLOWED_EMAILS`    | no       | Comma-separated emails allowed to sign in (empty: anyone) |
-| `ADMIN_EMAILS`           | no       | Comma-separated emails that can read and write all user records (empty: nobody; users see only their own) |
+| `ADMIN_EMAILS`           | no       | Comma-separated admins (empty: nobody). See Access below |
+| `PSYCHIC_DAILY_LIMIT_PER_USER` | no | Claude calls, and new predictions, per user per day (default 20) |
+| `PSYCHIC_DAILY_LIMIT_TOTAL` | no | The same across all non-admin users (default 200) |
 | `TURNSTILE_SECRET_KEY`   | no       | Turnstile secret key; login requests are checked when set |
 | `SPORTS_RECIPIENT_EMAIL` | no       | Recipient of score emails              |
 
@@ -32,6 +34,15 @@ variable is empty):
 Create a widget for `shouldntve.com` in the Cloudflare dashboard, put its site
 key and secret key in the files above, and deploy the frontend and backend
 together. Set both or neither: a secret without a site key blocks all logins.
+
+## Access
+
+| Action | Who |
+| ------ | --- |
+| Read or write user records | Your own; admins, everyone's |
+| List, reveal, delete or test a prediction; see its hidden pictures | Its creator or an admin |
+| Open a prediction by its link and answer it | Any signed-in user |
+| Send the sports scores email | Admins |
 
 ## Build
 

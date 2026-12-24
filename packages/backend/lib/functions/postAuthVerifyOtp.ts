@@ -5,7 +5,11 @@ import {
 } from '@aws-sdk/client-dynamodb';
 import * as crypto from 'crypto';
 import * as jwt from 'jsonwebtoken';
-import { getRequestOrigin, corsHeadersFromOrigin } from '../utils/cors';
+import {
+  getRequestOrigin,
+  corsHeadersFromOrigin,
+  isForeignOrigin,
+} from '../utils/cors';
 import {
   MAX_ATTEMPTS,
   OTP_LENGTH,
@@ -116,6 +120,9 @@ export const handler = async (event: {
       typeof body === 'string' ? 'text/plain' : 'application/json'
     ),
   });
+
+  // Stops another site signing the visitor in to an account it controls.
+  if (isForeignOrigin(event.headers)) return reply(403, 'Forbidden');
 
   let body: { challengeId?: unknown; code?: unknown };
   try {

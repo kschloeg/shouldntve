@@ -34,18 +34,16 @@ export class PredictionComparer {
   }
 
   /**
-   * Compare a psychic's prediction (text and/or sketch) with two pictures
+   * Compare a psychic's description with two pictures
    * Returns the matched team name or null if no significant match
    *
    * @param predictionText - The psychic's text description
-   * @param predictionSketchUrl - Optional URL to a sketch drawn by the psychic
    * @param picture1 - First picture
    * @param picture2 - Second picture
    * @returns Object with matchedPictureId and confidence score (0-100)
    */
   async comparePrediction(
     predictionText: string | undefined,
-    predictionSketchUrl: string | undefined,
     picture1: PsychicPicture,
     picture2: PsychicPicture
   ): Promise<{
@@ -60,15 +58,15 @@ export class PredictionComparer {
     console.log(`Picture 1: ${picture1.id} - ${picture1.description}`);
     console.log(`Picture 2: ${picture2.id} - ${picture2.description}`);
 
-    if (!predictionText && !predictionSketchUrl) {
-      console.log('[PredictionComparer] No prediction text or sketch provided');
+    if (!predictionText) {
+      console.log('[PredictionComparer] No prediction text provided');
       return { matchedPictureId: null, confidenceScore: 0 };
     }
 
     // Build the prompt for Claude
     const systemPrompt = `You are an expert at comparing psychic predictions with photographs to determine if they match significantly.
 
-Your task is to analyze a psychic prediction (which may include text description and/or a sketch) and determine which of two provided pictures it matches best, if any.
+Your task is to analyze a psychic prediction (a text description) and determine which of two provided pictures it matches best, if any.
 
 IMPORTANT - Matching Criteria:
 1. SALIENT FEATURES are the most visually striking and memorable aspects of an image:
@@ -166,23 +164,6 @@ If no match, explain why NEITHER picture matches the prediction.`;
           text: 'Picture 2 shown above',
         },
       ];
-
-      // Add sketch if provided
-      if (predictionSketchUrl) {
-        const sketchBase64 = await this.fetchImageAsBase64(predictionSketchUrl);
-        messageContent.push({
-          type: 'image',
-          source: {
-            type: 'base64',
-            media_type: 'image/jpeg',
-            data: sketchBase64,
-          },
-        });
-        messageContent.push({
-          type: 'text',
-          text: "Psychic's sketch shown above",
-        });
-      }
 
       messageContent.push({
         type: 'text',

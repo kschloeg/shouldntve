@@ -35,8 +35,12 @@ together. Set both or neither: a secret without a site key blocks all logins.
 
 ## Build
 
+Install with `npm ci`, which never rewrites `package-lock.json`. Use
+`npm install` only to add or upgrade packages, ideally with npm 11.21.3 or newer:
+npm 11.6.2, for one, rewrites unrelated parts of the lockfile.
+
 ```bash
-npm install
+npm ci
 
 cd packages/frontend
 npm run build

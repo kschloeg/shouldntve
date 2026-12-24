@@ -13,19 +13,19 @@
   "dependencies": {
     "@balena/dockerignore": "^1.0.2",
     "ignore": "^5.3.2",
-    "minimatch": "^9.0.3"
+    "minimatch": "^11.0.8"
   },
   "devDependencies": {
     "@jest/globals": "^29.7.0",
-    "@nx/js": "20.3.0",
-    "@swc-node/register": "~1.9.1",
-    "@swc/core": "~1.5.7",
+    "@nx/js": "24.1.1",
+    "@swc-node/register": "~1.11.1",
+    "@swc/core": "~1.16.0",
     "@swc/helpers": "~0.5.11",
     "cross-env": "^7.0.3",
-    "nx": "20.3.0",
+    "nx": "24.1.1",
     "prettier": "^2.6.2",
     "tslib": "^2.3.0",
-    "typescript": "~5.6.2"
+    "typescript": "~5.9.3"
   },
   "workspaces": [
     "libs/**",

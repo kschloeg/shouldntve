@@ -30,5 +30,13 @@
   "workspaces": [
     "libs/**",
     "packages/**"
-  ]
+  ],
+  "overrides": {
+    "nx": {
+      "minimatch@11.0.8": "^11.0.10"
+    },
+    "@nx/devkit": {
+      "minimatch@11.0.8": "^11.0.10"
+    }
+  }
 }

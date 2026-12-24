@@ -86,7 +86,7 @@ export class BackendStack extends cdk.Stack {
           minify: true,
           externalModules: ['@aws-sdk/client-dynamodb'],
         },
-        runtime: cdk.aws_lambda.Runtime.NODEJS_18_X,
+        runtime: cdk.aws_lambda.Runtime.NODEJS_24_X,
       }
     );
     table.grantReadData(getUsers);
@@ -106,7 +106,7 @@ export class BackendStack extends cdk.Stack {
           minify: true,
           externalModules: ['@aws-sdk/client-secrets-manager'],
         },
-        runtime: cdk.aws_lambda.Runtime.NODEJS_18_X,
+        runtime: cdk.aws_lambda.Runtime.NODEJS_24_X,
       }
     );
     jwtSecret.grantRead(getProtected);
@@ -138,7 +138,7 @@ export class BackendStack extends cdk.Stack {
           minify: true,
           externalModules: ['@aws-sdk/client-dynamodb'],
         },
-        runtime: cdk.aws_lambda.Runtime.NODEJS_18_X,
+        runtime: cdk.aws_lambda.Runtime.NODEJS_24_X,
       }
     );
     table.grantWriteData(postUsers);
@@ -162,7 +162,7 @@ export class BackendStack extends cdk.Stack {
           minify: true,
           externalModules: ['@aws-sdk/client-dynamodb'],
         },
-        runtime: cdk.aws_lambda.Runtime.NODEJS_18_X,
+        runtime: cdk.aws_lambda.Runtime.NODEJS_24_X,
       }
     );
     table.grantReadWriteData(putUsers);
@@ -188,7 +188,7 @@ export class BackendStack extends cdk.Stack {
           minify: true,
           externalModules: ['@aws-sdk/client-dynamodb', '@aws-sdk/client-sns'],
         },
-        runtime: cdk.aws_lambda.Runtime.NODEJS_18_X,
+        runtime: cdk.aws_lambda.Runtime.NODEJS_24_X,
       }
     );
     otpTable.grantWriteData(postAuthRequestOtp);
@@ -225,7 +225,7 @@ export class BackendStack extends cdk.Stack {
           minify: true,
           externalModules: ['@aws-sdk/client-dynamodb'],
         },
-        runtime: cdk.aws_lambda.Runtime.NODEJS_18_X,
+        runtime: cdk.aws_lambda.Runtime.NODEJS_24_X,
       }
     );
     otpTable.grantReadWriteData(postAuthVerifyOtp);
@@ -274,7 +274,7 @@ export class BackendStack extends cdk.Stack {
         bundling: {
           minify: true,
         },
-        runtime: cdk.aws_lambda.Runtime.NODEJS_18_X,
+        runtime: cdk.aws_lambda.Runtime.NODEJS_24_X,
       }
     );
 
@@ -318,7 +318,7 @@ export class BackendStack extends cdk.Stack {
           minify: true,
           externalModules: ['@aws-sdk/client-ses'],
         },
-        runtime: cdk.aws_lambda.Runtime.NODEJS_18_X,
+        runtime: cdk.aws_lambda.Runtime.NODEJS_24_X,
         timeout: cdk.Duration.seconds(60),
         memorySize: 512,
       }
@@ -373,7 +373,7 @@ export class BackendStack extends cdk.Stack {
           minify: true,
           externalModules: ['@aws-sdk/client-lambda', '@aws-sdk/client-secrets-manager'],
         },
-        runtime: cdk.aws_lambda.Runtime.NODEJS_18_X,
+        runtime: cdk.aws_lambda.Runtime.NODEJS_24_X,
       }
     );
     jwtSecret.grantRead(postSportsScoresTrigger);
@@ -409,7 +409,7 @@ export class BackendStack extends cdk.Stack {
           minify: true,
           externalModules: ['@aws-sdk/client-secrets-manager'],
         },
-        runtime: cdk.aws_lambda.Runtime.NODEJS_18_X,
+        runtime: cdk.aws_lambda.Runtime.NODEJS_24_X,
         timeout: cdk.Duration.seconds(30),
       }
     );
@@ -473,7 +473,7 @@ export class BackendStack extends cdk.Stack {
           minify: true,
           externalModules: ['@aws-sdk/client-dynamodb', '@aws-sdk/client-secrets-manager'],
         },
-        runtime: cdk.aws_lambda.Runtime.NODEJS_18_X,
+        runtime: cdk.aws_lambda.Runtime.NODEJS_24_X,
         timeout: cdk.Duration.seconds(30),
       }
     );
@@ -497,7 +497,7 @@ export class BackendStack extends cdk.Stack {
           minify: true,
           externalModules: ['@aws-sdk/client-dynamodb', '@aws-sdk/client-secrets-manager'],
         },
-        runtime: cdk.aws_lambda.Runtime.NODEJS_18_X,
+        runtime: cdk.aws_lambda.Runtime.NODEJS_24_X,
         timeout: cdk.Duration.seconds(60),
       }
     );
@@ -520,7 +520,7 @@ export class BackendStack extends cdk.Stack {
           minify: true,
           externalModules: ['@aws-sdk/client-dynamodb', '@aws-sdk/client-secrets-manager'],
         },
-        runtime: cdk.aws_lambda.Runtime.NODEJS_18_X,
+        runtime: cdk.aws_lambda.Runtime.NODEJS_24_X,
         timeout: cdk.Duration.seconds(30),
       }
     );
@@ -543,7 +543,7 @@ export class BackendStack extends cdk.Stack {
           minify: true,
           externalModules: ['@aws-sdk/client-dynamodb', '@aws-sdk/client-secrets-manager'],
         },
-        runtime: cdk.aws_lambda.Runtime.NODEJS_18_X,
+        runtime: cdk.aws_lambda.Runtime.NODEJS_24_X,
         timeout: cdk.Duration.seconds(30),
       }
     );
@@ -566,7 +566,7 @@ export class BackendStack extends cdk.Stack {
           minify: true,
           externalModules: ['@aws-sdk/client-dynamodb', '@aws-sdk/client-secrets-manager'],
         },
-        runtime: cdk.aws_lambda.Runtime.NODEJS_18_X,
+        runtime: cdk.aws_lambda.Runtime.NODEJS_24_X,
         timeout: cdk.Duration.seconds(30),
       }
     );
@@ -589,7 +589,7 @@ export class BackendStack extends cdk.Stack {
           minify: true,
           externalModules: ['@aws-sdk/client-dynamodb', '@aws-sdk/client-secrets-manager'],
         },
-        runtime: cdk.aws_lambda.Runtime.NODEJS_18_X,
+        runtime: cdk.aws_lambda.Runtime.NODEJS_24_X,
         timeout: cdk.Duration.seconds(30),
       }
     );
@@ -612,7 +612,7 @@ export class BackendStack extends cdk.Stack {
           minify: true,
           externalModules: ['@aws-sdk/client-dynamodb'],
         },
-        runtime: cdk.aws_lambda.Runtime.NODEJS_18_X,
+        runtime: cdk.aws_lambda.Runtime.NODEJS_24_X,
         timeout: cdk.Duration.seconds(60),
       }
     );

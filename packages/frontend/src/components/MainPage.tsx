@@ -30,6 +30,7 @@ export default function MainPage() {
   const [editLastName, setEditLastName] = React.useState('');
   const [editPhone, setEditPhone] = React.useState('');
   const [triggeringSports, setTriggeringSports] = React.useState(false);
+  const [sendingReport, setSendingReport] = React.useState(false);
   const { subject, role } = useAuth();
   const isAdmin = role === 'admin';
   const showSnackbar = useSnackbar();
@@ -114,6 +115,26 @@ export default function MainPage() {
     }
   };
 
+  const sendReport = async () => {
+    setSendingReport(true);
+    try {
+      const res = await apiFetch(
+        `${import.meta.env.VITE_API_URL}/reports/send`,
+        { method: 'POST' }
+      );
+      if (res.ok) {
+        showSnackbar?.('Report is on its way to your inbox', 'success');
+      } else {
+        const { error } = await res.json().catch(() => ({ error: '' }));
+        showSnackbar?.(error || 'Failed to send the report', 'error');
+      }
+    } catch (e) {
+      console.error('sendReport error', e);
+      showSnackbar?.('Network error', 'error');
+    }
+    setSendingReport(false);
+  };
+
   const triggerSportsScores = async () => {
     setTriggeringSports(true);
     try {
@@ -152,14 +173,23 @@ export default function MainPage() {
         >
           <Typography variant="h4">Users</Typography>
           {isAdmin && (
-            <Button
-              variant="contained"
-              color="primary"
-              onClick={triggerSportsScores}
-              disabled={triggeringSports}
-            >
-              {triggeringSports ? 'Sending...' : 'Send MN Sports Scores'}
-            </Button>
+            <Box sx={{ display: 'flex', gap: 1 }}>
+              <Button
+                variant="outlined"
+                onClick={() => void sendReport()}
+                disabled={sendingReport}
+              >
+                {sendingReport ? 'Sending...' : 'Email Usage Report'}
+              </Button>
+              <Button
+                variant="contained"
+                color="primary"
+                onClick={triggerSportsScores}
+                disabled={triggeringSports}
+              >
+                {triggeringSports ? 'Sending...' : 'Send MN Sports Scores'}
+              </Button>
+            </Box>
           )}
         </Box>
         {loading || !subject ? (

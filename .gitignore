@@ -44,5 +44,8 @@ Thumbs.db
 # Local environment
 .env
 .env.development
+
+# Exported logs hold email and IP addresses
+log-exports/
 .env.local
 .env.production

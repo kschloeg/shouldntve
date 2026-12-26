@@ -63,7 +63,8 @@ async function takeAttempt(challengeId: string) {
     );
     const email = res.Attributes?.email?.S;
     const otpHash = res.Attributes?.otpHash?.S;
-    return email && otpHash ? { email, otpHash } : null;
+    const attempt = Number(res.Attributes?.attempts?.N);
+    return email && otpHash ? { email, otpHash, attempt } : null;
   } catch (err) {
     if (isConditionFailure(err)) return null;
     throw err;
@@ -226,6 +227,7 @@ const handle = async (event: {
   try {
     body = JSON.parse(event.body) || {};
   } catch {
+    log.warn('login.verify.invalid', 'Body is not JSON');
     return reply(400, 'Invalid JSON');
   }
   const { challengeId, code } = body;
@@ -266,7 +268,7 @@ const handle = async (event: {
       provided.length !== expected.length ||
       !crypto.timingSafeEqual(provided, expected)
     ) {
-      rejected('wrong_code', { email });
+      rejected('wrong_code', { email, attempt: challenge.attempt });
       return reply(401, 'Invalid or expired code');
     }
 

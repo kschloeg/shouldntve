@@ -8,6 +8,7 @@
     "build": "tsc",
     "watch": "tsc -w",
     "test": "jest",
+    "logs:export": "ts-node scripts/exportLogs.ts",
     "cdk": "cross-env CDK_DISABLE_TELEMETRY=1 npx cdk",
     "cdk:dev": "cross-env BACKEND_STAGE=dev CDK_DISABLE_TELEMETRY=1 npx cdk",
     "cdk:acknowledge": "npx cdk acknowledge 34892 30717 32775"

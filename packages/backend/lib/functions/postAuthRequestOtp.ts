@@ -11,10 +11,13 @@ import {
   challengeKey,
   generateOtp,
   hashOtp,
+  ignoredAddressesKey,
   normalizeEmail,
 } from '../utils/otp';
 import { getSecret } from '../utils/secrets';
 import { verifyTurnstile } from '../utils/turnstile';
+import { isAdmin } from '../utils/admins';
+import { envLimit } from '../utils/envLimit';
 
 const ddb = new DynamoDBClient({});
 const ses = new SESClient({});
@@ -99,6 +102,47 @@ async function claimSend(email: string, now: number) {
   }
 }
 
+/**
+ * Caps how many different addresses can be sent codes that go unused each UTC
+ * day. Signing in frees the address's place, so mostly junk uses it up. An
+ * address already counted stays allowed, and ADMIN_EMAILS are exempt so a
+ * flood can't lock them out.
+ */
+async function claimIgnoredAddress(email: string, now: number) {
+  if (isAdmin(email)) return true;
+  // The day's addresses share one item, so keep well under its 400 KB limit.
+  const max = Math.min(
+    envLimit('MAX_FAILED_OR_IGNORED_UNIQUE_LOGIN_EMAILS_PER_DAY', 50),
+    1000
+  );
+  if (max === 0) return false;
+  try {
+    await ddb.send(
+      new UpdateItemCommand({
+        TableName: tableName,
+        Key: ignoredAddressesKey(now),
+        UpdateExpression: 'ADD #a :new SET #e = :exp',
+        ConditionExpression:
+          'attribute_not_exists(#a) OR contains(#a, :email) OR size(#a) < :max',
+        ExpressionAttributeNames: { '#a': 'addresses', '#e': 'expiresAt' },
+        ExpressionAttributeValues: {
+          ':new': { SS: [email] },
+          ':email': { S: email },
+          ':max': { N: String(max) },
+          ':exp': { N: String(now + 2 * 86400) },
+        },
+      })
+    );
+    return true;
+  } catch (err) {
+    if (isConditionFailure(err)) {
+      console.warn('Daily ignored address limit reached');
+      return false;
+    }
+    throw err;
+  }
+}
+
 export const handler = async (event: {
   body: string;
   headers?: Record<string, string>;
@@ -155,6 +199,11 @@ export const handler = async (event: {
 
     // Limits apply before the allowlist so both kinds of address look alike.
     if (!(await claimSend(email, now))) return reply(429, 'Too many requests');
+
+    // After the per-address limits, so refused requests aren't counted.
+    if (!(await claimIgnoredAddress(email, now))) {
+      return reply(429, 'No more login codes today, try again tomorrow');
+    }
 
     const challengeId = crypto.randomUUID();
     const success = { status: 'ok', challengeId };

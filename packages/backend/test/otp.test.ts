@@ -26,6 +26,17 @@ function holds(condition: string | undefined, item: any, input: any) {
   const clause = (c: string): boolean => {
     const fn = c.match(/^attribute_(not_)?exists\((.+)\)$/);
     if (fn) return (item?.[name(fn[2])] === undefined) === !!fn[1];
+    // String sets, used to list the day's addresses.
+    const has = c.match(/^contains\((\S+), (\S+)\)$/);
+    if (has) {
+      const wanted = input.ExpressionAttributeValues[has[2]].S;
+      return !!item?.[name(has[1])]?.SS.includes(wanted);
+    }
+    const size = c.match(/^size\((\S+)\) < (\S+)$/);
+    if (size) {
+      const max = Number(input.ExpressionAttributeValues[size[2]].N);
+      return (item?.[name(size[1])]?.SS.length ?? 0) < max;
+    }
     const [, left, op, right] = c.match(/^(\S+) (<=|<|>) (\S+)$/)!;
     if (item?.[name(left)] === undefined) return false;
     const a = Number(item[name(left)].N);
@@ -52,17 +63,24 @@ async function fakeDynamo(command: any) {
   if (type === 'DeleteItemCommand') items.delete(key);
   if (type !== 'UpdateItemCommand') return {};
 
-  const [, attr, value, set] = input.UpdateExpression.match(
-    /^ADD (\S+) (\S+)(?: SET (.+))?$/
+  const [, action, attr, value, set] = input.UpdateExpression.match(
+    /^(ADD|DELETE) (\S+) (\S+)(?: SET (.+))?$/
   )!;
   const next = { ...(item ?? input.Key) };
   const field = input.ExpressionAttributeNames[attr];
-  next[field] = {
-    N: String(
-      Number(next[field]?.N ?? 0) +
-        Number(input.ExpressionAttributeValues[value].N)
-    ),
-  };
+  const operand = input.ExpressionAttributeValues[value];
+  if (operand.SS) {
+    const members = new Set<string>(next[field]?.SS);
+    for (const member of operand.SS) {
+      if (action === 'ADD') members.add(member);
+      else members.delete(member);
+    }
+    next[field] = { SS: [...members] };
+  } else {
+    next[field] = {
+      N: String(Number(next[field]?.N ?? 0) + Number(operand.N)),
+    };
+  }
   if (set) {
     const [n, v] = set.split(' = ');
     next[input.ExpressionAttributeNames[n]] = input.ExpressionAttributeValues[v];

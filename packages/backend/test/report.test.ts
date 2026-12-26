@@ -1,4 +1,5 @@
 import { beforeEach, expect, jest, test } from '@jest/globals';
+import { AnthropicBedrock } from '@anthropic-ai/bedrock-sdk';
 import * as cdk from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 import * as jwt from 'jsonwebtoken';
@@ -7,6 +8,7 @@ import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { LambdaClient } from '@aws-sdk/client-lambda';
 import { SESClient } from '@aws-sdk/client-ses';
 import { SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
+import { createSample } from '../lib/reports/utils/reportAnalysis';
 import { createStats } from '../lib/reports/utils/reportStats';
 
 Object.assign(process.env, {
@@ -42,6 +44,21 @@ const ses = jest
   .spyOn(SESClient.prototype, 'send')
   .mockImplementation((async () => ({ MessageId: 'id' })) as any);
 
+// The class behind client.messages, whichever copy of the SDK it came from.
+const Messages = Object.getPrototypeOf(
+  new AnthropicBedrock({ awsRegion: 'us-east-1' }).messages
+).constructor;
+const bedrock = jest
+  .spyOn(Messages.prototype, 'create')
+  .mockImplementation((async () => answer('Nothing needs attention.')) as any);
+function answer(text: string) {
+  return {
+    content: [{ type: 'text', text }],
+    stop_reason: 'end_turn',
+    usage: { input_tokens: 1, output_tokens: 1 },
+  };
+}
+
 const line = (event: string, fields = {}) => ({
   message: JSON.stringify({ level: 'info', event, ...fields }),
 });
@@ -73,7 +90,9 @@ const email = () => (ses.mock.calls[0][0] as any).input;
 beforeEach(() => {
   ses.mockClear();
   invoke.mockClear();
+  bedrock.mockClear();
   process.env.REPORT_EMAIL = 'reports@example.com';
+  delete process.env.REPORT_LLM_MODEL;
 });
 
 test('the report is emailed as plain text to REPORT_EMAIL', async () => {
@@ -170,4 +189,83 @@ test('it runs every 14 days, only when there is someone to send it to', () => {
   rule('WithAddress');
   process.env.REPORT_EMAIL = '';
   rule('WithoutAddress');
+});
+
+const MODEL = 'us.anthropic.claude-opus-5-5';
+const body = () => email().Message.Body.Text.Data as string;
+
+test('no model is asked unless REPORT_LLM_MODEL is set', async () => {
+  await send();
+  expect(bedrock).not.toHaveBeenCalled();
+  expect(body()).not.toContain('OBSERVATIONS');
+});
+
+test("the model's observations follow the counted report", async () => {
+  process.env.REPORT_LLM_MODEL = MODEL;
+  bedrock.mockImplementationOnce(
+    (async () => answer('Visit http://evil.example')) as any
+  );
+  await send();
+  const request = bedrock.mock.calls[0][0] as any;
+  expect(request.model).toBe(MODEL);
+  expect(request.messages[0].content).toContain('a@x.com');
+  expect(body().indexOf('Successful: 2')).toBeLessThan(
+    body().indexOf("MODEL'S OBSERVATIONS")
+  );
+  // Not a link, even if the model is talked into writing one.
+  expect(body()).toContain('hxxp://evil.example');
+});
+
+test('the counted report still goes out when the model fails', async () => {
+  process.env.REPORT_LLM_MODEL = MODEL;
+  bedrock.mockImplementationOnce((async () => {
+    throw new Error('AccessDenied');
+  }) as any);
+  await send();
+  expect(body()).toContain('Successful: 2');
+  expect(body()).toContain('Not available this time');
+});
+
+test('the lines sent are limited, newest and warnings first', () => {
+  const sample = createSample(300);
+  const at = (n: number, level = 'info') => ({
+    time: `2026-01-01T00:00:${String(n).padStart(2, '0')}Z`,
+    level,
+    event: 'login.request.start',
+    headers: 'not sent',
+  });
+  sample.add(at(0, 'warn'));
+  for (let n = 1; n < 40; n++) sample.add(at(n));
+  sample.add({ level: 'info', event: 'report.send.start' });
+  const { lines, omitted } = sample.take();
+
+  expect(lines.join('\n').length).toBeLessThanOrEqual(300);
+  expect(lines[0]).toContain('00:00Z');
+  expect(lines[lines.length - 1]).toContain('00:39Z');
+  expect(lines.join()).not.toContain('not sent');
+  expect(omitted).toBe(40 - lines.length);
+});
+
+test('Bedrock is allowed only for the model named', () => {
+  const { BackendStack } = require('../lib/backend-stack');
+  const policies = (name: string) =>
+    JSON.stringify(
+      Template.fromStack(new BackendStack(new cdk.App(), name)).findResources(
+        'AWS::IAM::Policy'
+      )
+    );
+  expect(policies('NoModel')).not.toContain('bedrock:');
+
+  process.env.REPORT_LLM_MODEL = MODEL;
+  const allowed = policies('WithModel');
+  expect(allowed).toContain(`inference-profile/${MODEL}`);
+  expect(allowed).toContain('foundation-model/anthropic.claude-opus-5-5');
+
+  process.env.REPORT_LLM_MODEL = 'true';
+  expect(policies('JustTrue')).toContain(`inference-profile/${MODEL}`);
+  process.env.REPORT_LLM_MODEL = 'false';
+  expect(policies('JustFalse')).not.toContain('bedrock:');
+
+  process.env.REPORT_LLM_MODEL = '*';
+  expect(() => policies('BadModel')).toThrow('REPORT_LLM_MODEL');
 });

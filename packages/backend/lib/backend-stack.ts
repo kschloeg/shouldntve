@@ -904,6 +904,19 @@ export class BackendStack extends cdk.Stack {
 
     // Usage and security report, emailed every 14 days and on demand.
     const reportEmail = process.env.REPORT_EMAIL?.trim() || '';
+    // Optional: `true`, or a Bedrock inference profile ID. Empty is off.
+    const setting = process.env.REPORT_LLM_MODEL?.trim() || '';
+    const reportModel =
+      setting === 'true'
+        ? 'us.anthropic.claude-opus-5-5'
+        : setting === 'false'
+          ? ''
+          : setting;
+    if (reportModel && !/^(us|global)\.anthropic\.claude-[a-z0-9.:-]+$/.test(reportModel)) {
+      throw new Error(
+        'REPORT_LLM_MODEL must be true, false, or a Claude inference profile ID such as us.anthropic.claude-opus-5-5'
+      );
+    }
     // Every function so far; the report itself is left out.
     const reportLogGroups = this.node
       .findAll()
@@ -923,10 +936,14 @@ export class BackendStack extends cdk.Stack {
           REPORT_EMAIL: reportEmail,
           REPORT_LOG_GROUPS: cdk.Fn.join(',', reportLogGroups),
           SES_FROM_ADDRESS: env.SES_FROM_ADDRESS,
+          REPORT_LLM_MODEL: reportModel,
         },
-        bundling: { minify: true, externalModules: ['@aws-sdk/*'] },
+        // Bundle the AWS SDK too: the Bedrock client needs parts of it that
+        // the Lambda runtime may not carry.
+        bundling: { minify: true, externalModules: [] },
         runtime: cdk.aws_lambda.Runtime.NODEJS_24_X,
-        timeout: cdk.Duration.minutes(5),
+        // Reading the logs, then up to two tries of two minutes at the model.
+        timeout: cdk.Duration.minutes(reportModel ? 10 : 5),
         memorySize: 512,
         // A retry after a late failure could email the report twice.
         retryAttempts: 0,
@@ -951,6 +968,31 @@ export class BackendStack extends cdk.Stack {
         resources: ['*'],
       })
     );
+
+    if (reportModel) {
+      // Calling through an inference profile needs both the profile and the
+      // model behind it, in whichever region the profile picks.
+      const profile = this.formatArn({
+        service: 'bedrock',
+        resource: 'inference-profile',
+        resourceName: reportModel,
+      });
+      sendReport.addToRolePolicy(
+        new cdk.aws_iam.PolicyStatement({
+          actions: ['bedrock:InvokeModel'],
+          resources: [profile],
+        })
+      );
+      sendReport.addToRolePolicy(
+        new cdk.aws_iam.PolicyStatement({
+          actions: ['bedrock:InvokeModel'],
+          resources: [
+            `arn:${this.partition}:bedrock:*::foundation-model/${reportModel.replace(/^(us|global)\./, '')}`,
+          ],
+          conditions: { StringLike: { 'bedrock:InferenceProfileArn': profile } },
+        })
+      );
+    }
 
     new cdk.aws_events.Rule(this, 'ReportRule', {
       enabled: reportEmail !== '',

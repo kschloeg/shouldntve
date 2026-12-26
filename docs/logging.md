@@ -9,6 +9,11 @@ The counting is in
 `packages/backend/lib/reports/utils/reportStats.ts`; change it when you add or
 rename an event it should include.
 
+With `REPORT_LLM_MODEL` set, a model's observations follow the counts
+(`reportAnalysis.ts`). It sees the newest lines that fit, warnings and errors
+first, with only the fields listed in `FIELDS` there. It logs
+`report.llm.start`, then `report.llm.completed`, `.declined` or `.failed`.
+
 ## Get a month of logs
 
 With your AWS account signed in, from `packages/backend`:

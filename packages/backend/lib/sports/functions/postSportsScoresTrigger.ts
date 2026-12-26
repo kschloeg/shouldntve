@@ -1,3 +1,4 @@
+import { withLogging } from '../../utils/log';
 import { APIGatewayProxyEvent, APIGatewayProxyResult } from 'aws-lambda';
 import { LambdaClient, InvokeCommand } from '@aws-sdk/client-lambda';
 import { corsHeadersFromOrigin } from '../../utils/cors';
@@ -7,7 +8,7 @@ import { requireRole } from '../../utils/authHelpers';
  * API endpoint to manually trigger the daily sports scores Lambda
  * Admins only
  */
-export const handler = async (
+const handle = async (
   event: APIGatewayProxyEvent
 ): Promise<APIGatewayProxyResult> => {
   const origin = process.env.FRONTEND_ORIGIN || '*';
@@ -54,3 +55,5 @@ export const handler = async (
     };
   }
 };
+
+export const handler = withLogging('sports.trigger', handle);

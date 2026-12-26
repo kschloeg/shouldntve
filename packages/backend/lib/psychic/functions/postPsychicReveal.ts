@@ -1,3 +1,4 @@
+import { withLogging } from '../../utils/log';
 import { APIGatewayProxyEvent, APIGatewayProxyResult } from 'aws-lambda';
 import { RevealPredictionRequest, PredictionResponse } from '../types/psychic';
 import { PredictionStore } from '../services/predictionStore';
@@ -16,7 +17,7 @@ import { canManage } from '../../utils/access';
  *   "winningTeam": "Team A"
  * }
  */
-export const handler = async (
+const handle = async (
   event: APIGatewayProxyEvent
 ): Promise<APIGatewayProxyResult> => {
   console.log('Revealing psychic prediction');
@@ -125,3 +126,5 @@ export const handler = async (
     };
   }
 };
+
+export const handler = withLogging('psychic.reveal', handle);

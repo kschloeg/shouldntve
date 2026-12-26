@@ -1,3 +1,4 @@
+import { withLogging } from '../../utils/log';
 import { EventBridgeEvent } from 'aws-lambda';
 import { SportsApiClient } from '../services/sportsApiClient';
 import { EmailService } from '../services/emailService';
@@ -9,7 +10,7 @@ import { EmailService } from '../services/emailService';
 // 2027 Women's World Cup begins.
 const WORLD_CUP_ENABLED = false;
 
-export const handler = async (
+const handle = async (
   event: EventBridgeEvent<'Scheduled Event', any>
 ): Promise<void> => {
   console.log('Starting daily sports scores check...');
@@ -84,3 +85,5 @@ export const handler = async (
     throw error;
   }
 };
+
+export const handler = withLogging('sports.daily', handle);

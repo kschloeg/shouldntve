@@ -1,3 +1,4 @@
+import { withLogging } from '../utils/log';
 import { DynamoDBClient, UpdateItemCommand } from '@aws-sdk/client-dynamodb';
 import { requireRole } from '../utils/authHelpers';
 import {
@@ -8,7 +9,7 @@ import {
 
 const client = new DynamoDBClient({});
 
-export const handler = async (event: {
+const handle = async (event: {
   body: string;
   headers?: Record<string, string>;
   httpMethod?: string;
@@ -84,3 +85,5 @@ export const handler = async (event: {
     return { statusCode: 500, body: 'Internal server error' };
   }
 };
+
+export const handler = withLogging('users.update', handle);

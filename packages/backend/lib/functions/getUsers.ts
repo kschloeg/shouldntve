@@ -1,3 +1,4 @@
+import { withLogging } from '../utils/log';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { DynamoDBClient, QueryCommand } from '@aws-sdk/client-dynamodb';
 import { getRequestOrigin, corsHeadersFromOrigin } from '../utils/cors';
@@ -7,7 +8,7 @@ import { isAdmin } from '../utils/admins';
 
 const client = new DynamoDBClient({});
 
-export const handler = async (event?: {
+const handle = async (event?: {
   headers?: Record<string, string>;
 }): Promise<{
   statusCode: number;
@@ -60,3 +61,5 @@ export const handler = async (event?: {
     headers: corsHeadersFromOrigin(origin, 'application/json'),
   };
 };
+
+export const handler = withLogging('users.list', handle);

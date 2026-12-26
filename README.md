@@ -81,6 +81,29 @@ sandbox, verify the sender and every recipient there.
 The login cookie is cross-site from localhost, so use a browser that allows
 third-party cookies, such as Chrome.
 
+## Logs
+
+Each Lambda writes JSON lines to CloudWatch with `level`, `event`, `message`
+and `requestId`. Every request logs `<flow>.start` and `<flow>.end`, and login
+adds its steps in between. Lines include email addresses, never codes or tokens.
+
+| Look for | Event |
+| -------- | ----- |
+| A send limit was hit (`cap` says which) | `login.request.cap_check.rejected` |
+| The monthly account limit was hit | `login.verify.cap_check.rejected` |
+| A Psychic daily limit was hit | `psychic.cap_check.rejected` |
+
+In Logs Insights, select the log groups and run:
+
+```
+fields @timestamp, event, message, email, cap, limit
+| filter event like /cap_check.rejected/
+| sort @timestamp desc
+```
+
+Requests stopped by the WAF or API Gateway throttling never reach a Lambda, so
+they aren't in these logs.
+
 ## Build
 
 Install with `npm ci`, which never rewrites `package-lock.json`. Use

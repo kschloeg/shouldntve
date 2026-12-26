@@ -1,3 +1,4 @@
+import { withLogging } from '../../utils/log';
 import { APIGatewayProxyEvent, APIGatewayProxyResult } from 'aws-lambda';
 import { CreatePredictionRequest, PredictionResponse } from '../types/psychic';
 import { PictureApiClient } from '../services/pictureApiClient';
@@ -20,7 +21,7 @@ import { claimQuota } from '../../utils/quota';
  *   "team2": "Team B"
  * }
  */
-export const handler = async (
+const handle = async (
   event: APIGatewayProxyEvent
 ): Promise<APIGatewayProxyResult> => {
   console.log('Creating psychic prediction');
@@ -113,3 +114,5 @@ export const handler = async (
     };
   }
 };
+
+export const handler = withLogging('psychic.create', handle);

@@ -1,3 +1,4 @@
+import { withLogging } from '../../utils/log';
 import { APIGatewayProxyEvent, APIGatewayProxyResult } from 'aws-lambda';
 import { ListPredictionsResponse } from '../types/psychic';
 import { PredictionStore } from '../services/predictionStore';
@@ -9,7 +10,7 @@ import { requireRole } from '../../utils/authHelpers';
  *
  * Lists the caller's recent predictions. Admins see everyone's.
  */
-export const handler = async (
+const handle = async (
   event: APIGatewayProxyEvent
 ): Promise<APIGatewayProxyResult> => {
   console.log('Listing psychic predictions');
@@ -67,3 +68,5 @@ export const handler = async (
     };
   }
 };
+
+export const handler = withLogging('psychic.list', handle);

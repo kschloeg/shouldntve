@@ -1,3 +1,4 @@
+import { log, withLogging } from '../utils/log';
 import { SESClient, SendEmailCommand } from '@aws-sdk/client-ses';
 import {
   DynamoDBClient,
@@ -64,11 +65,12 @@ async function countSend(
 }
 
 /**
- * Atomically claim one send for this address. Returns false if a limit is hit.
+ * Atomically claim one send for this address. Returns the limit that was hit, or null.
  * Every check is a conditional write, so parallel requests can't slip past.
  */
 async function claimSend(email: string, now: number) {
   const iso = new Date(now * 1000).toISOString();
+  let cap = { cap: 'cooldown', limit: 1, windowSeconds: SEND_COOLDOWN_SECONDS };
   try {
     await ddb.send(
       new PutItemCommand({
@@ -83,24 +85,33 @@ async function claimSend(email: string, now: number) {
         ExpressionAttributeValues: { ':now': { N: String(now) } },
       })
     );
+    cap = { cap: 'per_hour', limit: MAX_SENDS_PER_HOUR, windowSeconds: 3600 };
     await countSend(
       email,
       `HOUR#${iso.slice(0, 13)}`,
       MAX_SENDS_PER_HOUR,
       now + 3600
     );
+    cap = { cap: 'per_day', limit: MAX_SENDS_PER_DAY, windowSeconds: 86400 };
     await countSend(
       email,
       `DAY#${iso.slice(0, 10)}`,
       MAX_SENDS_PER_DAY,
       now + 86400
     );
-    return true;
+    return null;
   } catch (err) {
-    if (isConditionFailure(err)) return false;
+    if (isConditionFailure(err)) return cap;
     throw err;
   }
 }
+
+// The day's addresses share one item, so keep well under its 400 KB limit.
+const ignoredAddressLimit = () =>
+  Math.min(
+    envLimit('MAX_FAILED_OR_IGNORED_UNIQUE_LOGIN_EMAILS_PER_DAY', 50),
+    1000
+  );
 
 /**
  * Caps how many different addresses can be sent codes that go unused each UTC
@@ -110,11 +121,7 @@ async function claimSend(email: string, now: number) {
  */
 async function claimIgnoredAddress(email: string, now: number) {
   if (isAdmin(email)) return true;
-  // The day's addresses share one item, so keep well under its 400 KB limit.
-  const max = Math.min(
-    envLimit('MAX_FAILED_OR_IGNORED_UNIQUE_LOGIN_EMAILS_PER_DAY', 50),
-    1000
-  );
+  const max = ignoredAddressLimit();
   if (max === 0) return false;
   try {
     await ddb.send(
@@ -135,15 +142,12 @@ async function claimIgnoredAddress(email: string, now: number) {
     );
     return true;
   } catch (err) {
-    if (isConditionFailure(err)) {
-      console.warn('Daily ignored address limit reached');
-      return false;
-    }
+    if (isConditionFailure(err)) return false;
     throw err;
   }
 }
 
-export const handler = async (event: {
+const handle = async (event: {
   body: string;
   headers?: Record<string, string>;
   requestContext?: { identity?: { sourceIp?: string } };
@@ -169,10 +173,13 @@ export const handler = async (event: {
   } catch {
     return reply(400, 'Invalid JSON');
   }
-  if (!email) return reply(400, 'Missing or invalid email');
+  if (!email) {
+    log.warn('login.request.invalid', 'Missing or invalid email');
+    return reply(400, 'Missing or invalid email');
+  }
 
   if (!sesFromAddress) {
-    console.error('SES_FROM_ADDRESS not configured');
+    log.error('login.request.config_error', 'SES_FROM_ADDRESS not configured');
     return reply(500, 'Email provider not configured');
   }
 
@@ -186,9 +193,18 @@ export const handler = async (event: {
         turnstileToken,
         event.requestContext?.identity?.sourceIp
       );
-      if (!human) return reply(403, 'Verification failed, please try again');
+      if (!human) {
+        log.warn('login.request.turnstile.rejected', 'Bot check failed', {
+          email,
+        });
+        return reply(403, 'Verification failed, please try again');
+      }
+      log.info('login.request.turnstile.passed', 'Bot check passed', { email });
     } catch (err) {
-      console.error('Turnstile check unavailable', err);
+      log.error('login.request.turnstile.unavailable', 'Bot check unavailable', {
+        email,
+        error: err,
+      });
       return reply(503, 'Verification unavailable, please try again');
     }
   }
@@ -198,11 +214,14 @@ export const handler = async (event: {
     const now = Math.floor(Date.now() / 1000);
 
     // Limits apply before the allowlist so both kinds of address look alike.
-    if (!(await claimSend(email, now))) return reply(429, 'Too many requests');
-
-    // After the per-address limits, so refused requests aren't counted.
-    if (!(await claimIgnoredAddress(email, now))) {
-      return reply(429, 'No more login codes today, try again tomorrow');
+    log.info('login.request.cap_check', 'Checking send limits', { email });
+    const hit = await claimSend(email, now);
+    if (hit) {
+      log.warn('login.request.cap_check.rejected', 'Address limit reached', {
+        email,
+        ...hit,
+      });
+      return reply(429, 'Too many requests');
     }
 
     const challengeId = crypto.randomUUID();
@@ -210,8 +229,28 @@ export const handler = async (event: {
 
     // Same response as success, so the allowlist can't be probed.
     if (allowedEmails.length > 0 && !allowedEmails.includes(email)) {
+      log.warn('login.request.ignored', 'Not in AUTH_ALLOWED_EMAILS', {
+        email,
+      });
       return reply(200, success);
     }
+
+    // After the per-address limits, so refused requests aren't counted.
+    const cap = {
+      email,
+      cap: 'failed_or_ignored_addresses_per_day',
+      limit: ignoredAddressLimit(),
+      admin: isAdmin(email),
+    };
+    if (!(await claimIgnoredAddress(email, now))) {
+      log.warn(
+        'login.request.cap_check.rejected',
+        'MAX_FAILED_OR_IGNORED_UNIQUE_LOGIN_EMAILS_PER_DAY reached',
+        cap
+      );
+      return reply(429, 'No more login codes today, try again tomorrow');
+    }
+    log.info('login.request.cap_check.passed', 'Within send limits', cap);
 
     const code = generateOtp();
     await ddb.send(
@@ -243,15 +282,27 @@ export const handler = async (event: {
           Source: sesFromAddress,
         })
       );
-      console.info('Sent login code', { messageId: sent.MessageId });
+      log.info('login.request.sent', 'Sent login code', {
+        email,
+        challengeId,
+        messageId: sent.MessageId,
+      });
     } catch (err) {
-      console.error('SES send failed', err);
+      log.error('login.request.send_failed', 'SES send failed', {
+        email,
+        error: err,
+      });
       return reply(502, 'Email provider send failed');
     }
 
     return reply(200, success);
   } catch (err) {
-    console.error('requestOtp failed', err);
+    log.error('login.request.failed', 'Unexpected error', {
+      email,
+      error: err,
+    });
     return reply(500, 'Internal server error');
   }
 };
+
+export const handler = withLogging('login.request', handle);

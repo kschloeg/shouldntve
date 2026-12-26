@@ -1,3 +1,4 @@
+import { withLogging } from '../../utils/log';
 import { APIGatewayProxyEvent, APIGatewayProxyResult } from 'aws-lambda';
 import { PredictionResponse } from '../types/psychic';
 import { PredictionStore } from '../services/predictionStore';
@@ -11,7 +12,7 @@ import { canManage } from '../../utils/access';
  * Retrieves a prediction by ID. Anyone signed in who has the ID (the shared
  * link) can read it, but only its creator can see the hidden pictures.
  */
-export const handler = async (
+const handle = async (
   event: APIGatewayProxyEvent
 ): Promise<APIGatewayProxyResult> => {
   console.log('Getting psychic prediction');
@@ -82,3 +83,5 @@ export const handler = async (
     };
   }
 };
+
+export const handler = withLogging('psychic.get', handle);

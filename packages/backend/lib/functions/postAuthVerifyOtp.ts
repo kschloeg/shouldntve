@@ -1,3 +1,4 @@
+import { log, withLogging } from '../utils/log';
 import {
   DynamoDBClient,
   DeleteItemCommand,
@@ -91,7 +92,14 @@ async function consume(challengeId: string) {
  * month. Existing users and ADMIN_EMAILS are never turned away.
  */
 async function maySignIn(email: string) {
-  if (!usersTable || isAdmin(email)) return true;
+  const event = 'login.verify.cap_check';
+  const passed = (reason: string) => {
+    log.info(`${event}.passed`, 'May sign in', { email, reason });
+    return true;
+  };
+  log.info(event, 'Checking new account limit', { email });
+  if (!usersTable) return passed('no_users_table');
+  if (isAdmin(email)) return passed('admin');
   const existing = await ddb.send(
     new GetItemCommand({
       TableName: usersTable,
@@ -99,10 +107,18 @@ async function maySignIn(email: string) {
       ConsistentRead: true,
     })
   );
-  if (existing.Item) return true;
+  if (existing.Item) return passed('existing_account');
 
   const max = envLimit('MAX_NEW_ACCOUNTS_PER_MONTH', 50);
-  if (max === 0) return false;
+  const refused = () => {
+    log.warn(`${event}.rejected`, 'MAX_NEW_ACCOUNTS_PER_MONTH reached', {
+      email,
+      cap: 'new_accounts_per_month',
+      limit: max,
+    });
+    return false;
+  };
+  if (max === 0) return refused();
   try {
     await ddb.send(
       new UpdateItemCommand({
@@ -121,9 +137,9 @@ async function maySignIn(email: string) {
         },
       })
     );
-    return true;
+    return passed('new_account');
   } catch (err) {
-    if (isConditionFailure(err)) return false;
+    if (isConditionFailure(err)) return refused();
     throw err;
   }
 }
@@ -147,7 +163,12 @@ async function forgetIgnored(email: string) {
     );
   } catch (err) {
     // Not worth failing a good login over.
-    if (!isConditionFailure(err)) console.error('forgetIgnored failed', err);
+    if (!isConditionFailure(err)) {
+      log.error('login.verify.ignored_release_failed', 'Slot not freed', {
+        email,
+        error: err,
+      });
+    }
   }
 }
 
@@ -170,11 +191,14 @@ async function recordLogin(email: string) {
       })
     );
   } catch (err) {
-    console.error('Failed to record login', err);
+    log.error('login.verify.record_failed', 'Failed to record login', {
+      email,
+      error: err,
+    });
   }
 }
 
-export const handler = async (event: {
+const handle = async (event: {
   body: string;
   headers?: Record<string, string>;
 }) => {
@@ -191,7 +215,12 @@ export const handler = async (event: {
   });
 
   // Stops another site signing the visitor in to an account it controls.
-  if (isForeignOrigin(event.headers)) return reply(403, 'Forbidden');
+  if (isForeignOrigin(event.headers)) {
+    log.warn('login.verify.rejected', 'Login refused', {
+      reason: 'foreign_origin',
+    });
+    return reply(403, 'Forbidden');
+  }
 
   let body: { challengeId?: unknown; code?: unknown };
   try {
@@ -200,12 +229,19 @@ export const handler = async (event: {
     return reply(400, 'Invalid JSON');
   }
   const { challengeId, code } = body;
+  const rejected = (reason: string, fields = {}) =>
+    log.warn('login.verify.rejected', 'Login refused', {
+      reason,
+      challengeId,
+      ...fields,
+    });
   if (
     typeof challengeId !== 'string' ||
     !CHALLENGE_ID.test(challengeId) ||
     typeof code !== 'string' ||
     !CODE.test(code)
   ) {
+    log.warn('login.verify.invalid', 'Missing or invalid challengeId or code');
     return reply(400, 'Missing or invalid challengeId or code');
   }
 
@@ -216,8 +252,13 @@ export const handler = async (event: {
       getSecret(jwtSecretArn, 'jwt'),
     ]);
 
+    log.info('login.verify.check', 'Checking code', { challengeId });
     const challenge = await takeAttempt(challengeId);
-    if (!challenge) return reply(401, 'Invalid or expired code');
+    if (!challenge) {
+      rejected('unknown_expired_or_too_many_attempts');
+      return reply(401, 'Invalid or expired code');
+    }
+    const { email } = challenge;
 
     const provided = Buffer.from(hashOtp(otpSecret, challengeId, code));
     const expected = Buffer.from(challenge.otpHash);
@@ -225,32 +266,37 @@ export const handler = async (event: {
       provided.length !== expected.length ||
       !crypto.timingSafeEqual(provided, expected)
     ) {
+      rejected('wrong_code', { email });
       return reply(401, 'Invalid or expired code');
     }
 
     if (!(await consume(challengeId))) {
+      rejected('code_already_used', { email });
       return reply(401, 'Invalid or expired code');
     }
 
     // Checked only after the code is proven, so it reveals nothing about
     // which addresses already have accounts.
     if (!(await maySignIn(challenge.email))) {
-      console.info('Monthly new account limit reached');
       return reply(403, 'New sign-ups are closed for this month');
     }
 
+    log.info('login.verify.matched', 'Code matched', { email });
     await forgetIgnored(challenge.email);
     await recordLogin(challenge.email);
 
     const token = jwt.sign({ sub: challenge.email }, jwtSecret, {
       expiresIn: SESSION_SECONDS,
     });
+    log.info('login.verify.succeeded', 'Signed in', { email });
     const response = reply(200, { status: 'ok' });
     response.headers['Set-Cookie'] =
       `auth_token=${token}; HttpOnly; Secure; SameSite=None; Path=/; Max-Age=${SESSION_SECONDS}`;
     return response;
   } catch (err) {
-    console.error('verifyOtp failed', err);
+    log.error('login.verify.failed', 'Unexpected error', { error: err });
     return reply(500, 'Internal server error');
   }
 };
+
+export const handler = withLogging('login.verify', handle);

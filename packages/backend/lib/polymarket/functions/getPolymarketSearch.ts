@@ -1,9 +1,10 @@
+import { withLogging } from '../../utils/log';
 import { APIGatewayProxyHandler } from 'aws-lambda';
 import { searchMarkets } from '../services/polymarketApiClient';
 import { corsHeadersFromOrigin, getRequestOrigin } from '../../utils/cors';
 import { requireRole } from '../../utils/authHelpers';
 
-export const handler: APIGatewayProxyHandler = async (event) => {
+const handle: APIGatewayProxyHandler = async (event) => {
   const origin = getRequestOrigin(event.headers as Record<string, string>);
 
   const auth = await requireRole(event.headers as Record<string, string>, origin, 'member');
@@ -47,3 +48,5 @@ export const handler: APIGatewayProxyHandler = async (event) => {
     };
   }
 };
+
+export const handler = withLogging('polymarket.search', handle);

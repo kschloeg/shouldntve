@@ -1,3 +1,4 @@
+import { withLogging } from '../../utils/log';
 import { APIGatewayProxyEvent, APIGatewayProxyResult } from 'aws-lambda';
 import { PredictionStore } from '../services/predictionStore';
 import { PredictionComparer } from '../services/predictionComparer';
@@ -19,7 +20,7 @@ import { canManage } from '../../utils/access';
  */
 const VERSION = '1.0.3'; // Increment this with each deploy
 
-export const handler = async (
+const handle = async (
   event: APIGatewayProxyEvent
 ): Promise<APIGatewayProxyResult> => {
   console.log(`[postPsychicTest v${VERSION}] Starting request`);
@@ -120,3 +121,5 @@ export const handler = async (
     };
   }
 };
+
+export const handler = withLogging('psychic.test', handle);

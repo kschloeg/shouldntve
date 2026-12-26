@@ -1,3 +1,4 @@
+import { log, withLogging } from '../utils/log';
 import { DynamoDBClient, UpdateItemCommand } from '@aws-sdk/client-dynamodb';
 import { isAdmin } from '../utils/admins';
 import { requireRole } from '../utils/authHelpers';
@@ -8,7 +9,7 @@ import { ROLES, isRole } from '../utils/roles';
 const client = new DynamoDBClient({});
 
 /** PUT /users/role { "email": "...", "role": "member" } (admins only) */
-export const handler = async (event: {
+const handle = async (event: {
   body: string;
   headers?: Record<string, string>;
 }) => {
@@ -52,9 +53,15 @@ export const handler = async (event: {
     if ((err as Error).name === 'ConditionalCheckFailedException') {
       return reply(404, 'No such user');
     }
-    console.error('Failed to set role', err);
+    log.error('users.role.failed', 'Failed to set role', { error: err });
     return reply(500, 'Internal server error');
   }
-  console.info('Role changed', { role });
+  log.info('users.role.changed', 'Role changed', {
+    email,
+    role,
+    by: auth.subject,
+  });
   return reply(200, 'Updated');
 };
+
+export const handler = withLogging('users.role', handle);

@@ -1,3 +1,4 @@
+import { log } from './log';
 import { DynamoDBClient, UpdateItemCommand } from '@aws-sdk/client-dynamodb';
 import { Role } from './roles';
 
@@ -46,16 +47,18 @@ export async function claimQuota(
   action: QuotaAction
 ): Promise<boolean> {
   if (role === 'admin') return true;
-  return (
-    (await count(
-      tableName,
-      `${action}#USER#${subject}`,
-      limit('PSYCHIC_DAILY_LIMIT_PER_USER', 20)
-    )) &&
-    (await count(
-      tableName,
-      `${action}#TOTAL`,
-      limit('PSYCHIC_DAILY_LIMIT_TOTAL', 200)
-    ))
-  );
+  const caps = [
+    ['per_user', `${action}#USER#${subject}`, 'PSYCHIC_DAILY_LIMIT_PER_USER', 20],
+    ['total', `${action}#TOTAL`, 'PSYCHIC_DAILY_LIMIT_TOTAL', 200],
+  ] as const;
+  for (const [cap, key, name, fallback] of caps) {
+    const max = limit(name, fallback);
+    const fields = { email: subject, action, cap, limit: max };
+    if (!(await count(tableName, key, max))) {
+      log.warn('psychic.cap_check.rejected', `${name} reached`, fields);
+      return false;
+    }
+    log.info('psychic.cap_check.passed', 'Within daily limit', fields);
+  }
+  return true;
 }

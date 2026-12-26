@@ -20,6 +20,8 @@ const requireApiUrl: Plugin = {
 // https://vitejs.dev/config/
 export default defineConfig({
   plugins: [react(), requireApiUrl],
+  // The dev backend only accepts this origin, so don't drift to another port.
+  server: { port: 5173, strictPort: true },
   test: {
     environment: 'jsdom',
     env: { VITE_API_URL: 'https://api.test', VITE_TURNSTILE_SITE_KEY: '' },

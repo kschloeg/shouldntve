@@ -51,6 +51,35 @@ admins and can't be demoted there.
 A member sees, reveals, deletes and tests only the predictions they created.
 Any member with a prediction's link can open and answer it.
 
+## Local development
+
+`npm run dev` needs a deployed backend. `BackendDevStack` (us-west-2) is a
+separate copy of it for `http://localhost:5173`, with its own database and no
+WAF. Its email goes through SES in us-west-2, so while that region is in the SES
+sandbox, verify the sender and every recipient there.
+
+1. Copy both example files, then fill them in:
+
+   ```bash
+   cp packages/backend/.env.development.example packages/backend/.env.development
+   cp packages/frontend/.env.development.local.example packages/frontend/.env.development.local
+   ```
+
+2. Deploy the dev backend, with your AWS account signed in. The first time,
+   bootstrap the region:
+
+   ```bash
+   cd packages/backend
+   npm run cdk:dev -- bootstrap aws://765868434033/us-west-2
+   npm run cdk:dev -- deploy
+   ```
+
+3. Put the `RestApiUrl` output, without its trailing slash, in
+   `.env.development.local`, then run `npm run dev` in `packages/frontend`.
+
+The login cookie is cross-site from localhost, so use a browser that allows
+third-party cookies, such as Chrome.
+
 ## Build
 
 Install with `npm ci`, which never rewrites `package-lock.json`. Use

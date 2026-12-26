@@ -43,5 +43,6 @@ Thumbs.db
 
 # Local environment
 .env
+.env.development
 .env.local
 .env.production

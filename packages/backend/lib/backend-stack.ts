@@ -12,26 +12,44 @@ const REQUIRED_ENV_VARS = [
   'API_SPORTS_KEY', // sports scores
 ] as const;
 
-function requireEnv(): Record<(typeof REQUIRED_ENV_VARS)[number], string> {
-  const missing = REQUIRED_ENV_VARS.filter((name) => !process.env[name]?.trim());
+export type Stage = 'prod' | 'dev';
+
+// The stages read separate files, so production values can't leak into dev.
+const ENV_FILES: Record<Stage, string> = {
+  prod: '.env',
+  dev: '.env.development',
+};
+
+function requireEnv(
+  stage: Stage
+): Record<(typeof REQUIRED_ENV_VARS)[number], string> {
+  // Dev can sign in with only a sender; other features need their own keys.
+  const required =
+    stage === 'dev' ? (['SES_FROM_ADDRESS'] as const) : REQUIRED_ENV_VARS;
+  const missing = required.filter((name) => !process.env[name]?.trim());
   if (missing.length > 0) {
     throw new Error(
       `Missing required deploy config: ${missing.join(', ')}. ` +
-        'Set them in packages/backend/.env (gitignored, so a new clone or ' +
+        `Set them in packages/backend/${ENV_FILES[stage]} (gitignored, so a new clone or ` +
         'git worktree does not have it) or in the environment. See README.md.'
     );
   }
   return Object.fromEntries(
-    REQUIRED_ENV_VARS.map((name) => [name, process.env[name] as string])
+    REQUIRED_ENV_VARS.map((name) => [name, process.env[name] || ''])
   ) as Record<(typeof REQUIRED_ENV_VARS)[number], string>;
 }
 
 export class BackendStack extends cdk.Stack {
-  constructor(scope: Construct, id: string, props?: cdk.StackProps) {
+  constructor(
+    scope: Construct,
+    id: string,
+    props?: cdk.StackProps & { stage?: Stage }
+  ) {
     super(scope, id, props);
 
-    dotenv.config({ path: `${__dirname}/../.env` });
-    const env = requireEnv();
+    const stage = props?.stage ?? 'prod';
+    dotenv.config({ path: `${__dirname}/../${ENV_FILES[stage]}` });
+    const env = requireEnv(stage);
 
     const queue = new sqs.Queue(this, 'MyQueue', {
       visibilityTimeout: cdk.Duration.seconds(300),
@@ -59,7 +77,8 @@ export class BackendStack extends cdk.Stack {
     });
 
     const frontendOrigin =
-      process.env.FRONTEND_ORIGIN || 'https://shouldntve.com';
+      process.env.FRONTEND_ORIGIN ||
+      (stage === 'dev' ? 'http://localhost:5173' : 'https://shouldntve.com');
 
     //   POST /auth/request-otp -> functions/postAuthRequestOtp.ts
     //   POST /auth/verify-otp  -> functions/postAuthVerifyOtp.ts
@@ -386,47 +405,50 @@ export class BackendStack extends cdk.Stack {
       new cdk.aws_apigateway.LambdaIntegration(postAuthLogout, { proxy: true })
     );
 
-    // Block a client IP that hammers the auth endpoints.
-    const authWaf = new cdk.aws_wafv2.CfnWebACL(this, 'AuthWebAcl', {
-      scope: 'REGIONAL',
-      defaultAction: { allow: {} },
-      visibilityConfig: {
-        cloudWatchMetricsEnabled: true,
-        metricName: 'AuthWebAcl',
-        sampledRequestsEnabled: true,
-      },
-      rules: [
-        {
-          name: 'AuthRatePerIp',
-          priority: 0,
-          action: { block: {} },
-          statement: {
-            rateBasedStatement: {
-              aggregateKeyType: 'IP',
-              evaluationWindowSec: 300,
-              limit: 50,
-              scopeDownStatement: {
-                byteMatchStatement: {
-                  fieldToMatch: { uriPath: {} },
-                  positionalConstraint: 'CONTAINS',
-                  searchString: '/auth/',
-                  textTransformations: [{ priority: 0, type: 'LOWERCASE' }],
+    // Dev goes without: a web ACL has a monthly charge.
+    if (stage === 'prod') {
+      // Block a client IP that hammers the auth endpoints.
+      const authWaf = new cdk.aws_wafv2.CfnWebACL(this, 'AuthWebAcl', {
+        scope: 'REGIONAL',
+        defaultAction: { allow: {} },
+        visibilityConfig: {
+          cloudWatchMetricsEnabled: true,
+          metricName: 'AuthWebAcl',
+          sampledRequestsEnabled: true,
+        },
+        rules: [
+          {
+            name: 'AuthRatePerIp',
+            priority: 0,
+            action: { block: {} },
+            statement: {
+              rateBasedStatement: {
+                aggregateKeyType: 'IP',
+                evaluationWindowSec: 300,
+                limit: 50,
+                scopeDownStatement: {
+                  byteMatchStatement: {
+                    fieldToMatch: { uriPath: {} },
+                    positionalConstraint: 'CONTAINS',
+                    searchString: '/auth/',
+                    textTransformations: [{ priority: 0, type: 'LOWERCASE' }],
+                  },
                 },
               },
             },
+            visibilityConfig: {
+              cloudWatchMetricsEnabled: true,
+              metricName: 'AuthRatePerIp',
+              sampledRequestsEnabled: true,
+            },
           },
-          visibilityConfig: {
-            cloudWatchMetricsEnabled: true,
-            metricName: 'AuthRatePerIp',
-            sampledRequestsEnabled: true,
-          },
-        },
-      ],
-    });
-    new cdk.aws_wafv2.CfnWebACLAssociation(this, 'AuthWebAclAssociation', {
-      resourceArn: api.deploymentStage.stageArn,
-      webAclArn: authWaf.attrArn,
-    });
+        ],
+      });
+      new cdk.aws_wafv2.CfnWebACLAssociation(this, 'AuthWebAclAssociation', {
+        resourceArn: api.deploymentStage.stageArn,
+        webAclArn: authWaf.attrArn,
+      });
+    }
 
     new cdk.CfnOutput(this, 'QueueArn', {
       value: queue.queueArn,

@@ -4,6 +4,7 @@ import {
 } from '@aws-sdk/client-cloudwatch-logs';
 import { SESClient, SendEmailCommand } from '@aws-sdk/client-ses';
 import { log, withLogging } from '../../utils/log';
+import { analyze, createSample } from '../utils/reportAnalysis';
 import { createStats } from '../utils/reportStats';
 
 const logs = new CloudWatchLogsClient({});
@@ -54,10 +55,17 @@ const handle = async () => {
   const end = Date.now();
   const start = end - REPORT_DAYS * 86400 * 1000;
   const stats = createStats();
+  // Off unless a model is named.
+  const model = process.env.REPORT_LLM_MODEL?.trim();
+  const sample = model ? createSample() : undefined;
+  const add = (line: unknown) => {
+    stats.add(line as Parameters<typeof stats.add>[0]);
+    sample?.add(line);
+  };
   const groups = (process.env.REPORT_LOG_GROUPS || '').split(',');
   for (const group of groups) {
     try {
-      await addGroup(group, start, end, stats.add);
+      await addGroup(group, start, end, add);
     } catch (err) {
       // A function that has never run may have no log group.
       if ((err as Error).name !== 'ResourceNotFoundException') throw err;
@@ -65,6 +73,10 @@ const handle = async () => {
   }
 
   const from = new Date(start);
+  let body = stats.render(from, new Date(end));
+  if (model && sample) {
+    body += `\n\n${await analyze(model, body, sample)}`;
+  }
   const sent = await ses.send(
     new SendEmailCommand({
       Source: process.env.SES_FROM_ADDRESS,
@@ -74,7 +86,7 @@ const handle = async () => {
           Data: `shouldntve report: last ${REPORT_DAYS} days`,
         },
         // Plain text only: the report quotes text that strangers typed.
-        Body: { Text: { Data: stats.render(from, new Date(end)) } },
+        Body: { Text: { Data: body } },
       },
     })
   );

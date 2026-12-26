@@ -32,3 +32,9 @@ export function normalizeEmail(value: unknown): string | null {
     ? email
     : null;
 }
+
+/** The addresses sent a code on this UTC day that haven't signed in with it. */
+export function ignoredAddressesKey(nowSeconds: number) {
+  const day = new Date(nowSeconds * 1000).toISOString().slice(0, 10);
+  return { PK: { S: `SENDS#${day}` }, SK: { S: 'IGNORED' } };
+}

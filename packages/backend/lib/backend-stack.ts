@@ -301,6 +301,9 @@ export class BackendStack extends cdk.Stack {
           FRONTEND_ORIGIN: frontendOrigin,
           AUTH_ALLOWED_EMAILS: process.env.AUTH_ALLOWED_EMAILS || '',
           TURNSTILE_SECRET_KEY: process.env.TURNSTILE_SECRET_KEY || '',
+          ADMIN_EMAILS: process.env.ADMIN_EMAILS || '',
+          MAX_FAILED_OR_IGNORED_UNIQUE_LOGIN_EMAILS_PER_DAY:
+            process.env.MAX_FAILED_OR_IGNORED_UNIQUE_LOGIN_EMAILS_PER_DAY || '',
         },
         bundling: {
           minify: true,

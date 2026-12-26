@@ -16,9 +16,11 @@ import {
   OTP_LENGTH,
   challengeKey,
   hashOtp,
+  ignoredAddressesKey,
 } from '../utils/otp';
 import { getSecret } from '../utils/secrets';
 import { isAdmin } from '../utils/admins';
+import { envLimit } from '../utils/envLimit';
 
 const ddb = new DynamoDBClient({});
 
@@ -84,12 +86,6 @@ async function consume(challengeId: string) {
   }
 }
 
-/** Anything but a whole number, 0 or more, means the default. */
-function maxNewAccountsPerMonth() {
-  const value = process.env.MAX_NEW_ACCOUNTS_PER_MONTH?.trim();
-  return value && /^\d+$/.test(value) ? Number(value) : 50;
-}
-
 /**
  * A first sign-in creates an account, and only so many are allowed each (UTC)
  * month. Existing users and ADMIN_EMAILS are never turned away.
@@ -105,7 +101,7 @@ async function maySignIn(email: string) {
   );
   if (existing.Item) return true;
 
-  const max = maxNewAccountsPerMonth();
+  const max = envLimit('MAX_NEW_ACCOUNTS_PER_MONTH', 50);
   if (max === 0) return false;
   try {
     await ddb.send(
@@ -129,6 +125,29 @@ async function maySignIn(email: string) {
   } catch (err) {
     if (isConditionFailure(err)) return false;
     throw err;
+  }
+}
+
+/** Signing in gives back the address's place in today's ignored-code limit. */
+async function forgetIgnored(email: string) {
+  try {
+    await ddb.send(
+      new UpdateItemCommand({
+        TableName: tableName,
+        Key: ignoredAddressesKey(Math.floor(Date.now() / 1000)),
+        UpdateExpression: 'DELETE #a :used',
+        // Without this, an absent day would get an item that never expires.
+        ConditionExpression: 'contains(#a, :email)',
+        ExpressionAttributeNames: { '#a': 'addresses' },
+        ExpressionAttributeValues: {
+          ':used': { SS: [email] },
+          ':email': { S: email },
+        },
+      })
+    );
+  } catch (err) {
+    // Not worth failing a good login over.
+    if (!isConditionFailure(err)) console.error('forgetIgnored failed', err);
   }
 }
 
@@ -220,6 +239,7 @@ export const handler = async (event: {
       return reply(403, 'New sign-ups are closed for this month');
     }
 
+    await forgetIgnored(challenge.email);
     await recordLogin(challenge.email);
 
     const token = jwt.sign({ sub: challenge.email }, jwtSecret, {

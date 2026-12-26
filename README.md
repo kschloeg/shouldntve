@@ -24,6 +24,7 @@ variable is empty):
 | `FRONTEND_ORIGIN`        | no       | CORS origin (default `https://shouldntve.com`) |
 | `AUTH_ALLOWED_EMAILS`    | no       | Comma-separated emails allowed to sign in (empty: anyone) |
 | `MAX_FAILED_OR_IGNORED_UNIQUE_LOGIN_EMAILS_PER_DAY` | no | Different addresses that can be sent codes that fail or go unused, per day, UTC (default 50, at most 1000; 0 stops all codes). Admins are exempt |
+| `REPORT_EMAIL` | no | Where the usage and security report goes, comma-separated (empty: no report) |
 | `MAX_NEW_ACCOUNTS_PER_MONTH` | no | New accounts per calendar month, UTC (default 50; 0 closes sign-ups). Admins are exempt |
 | `ADMIN_EMAILS`           | no       | Comma-separated permanent admins. See Access below |
 | `PSYCHIC_DAILY_LIMIT_PER_USER` | no | Claude calls, and new predictions, per user per day (default 20) |
@@ -106,6 +107,12 @@ Logs are kept for 13 months. For monthly reports, including with an LLM, see
 
 Requests stopped by the WAF or API Gateway throttling never reach a Lambda, so
 they aren't in these logs.
+
+## Report
+
+With `REPORT_EMAIL` set and the backend deployed, a summary of usage, logins,
+possible hacking and errors is emailed every 14 days. Admins can also send it
+from the Users page. Both cover the last 14 days.
 
 ## Build
 

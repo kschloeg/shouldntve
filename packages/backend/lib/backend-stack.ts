@@ -901,5 +901,16 @@ export class BackendStack extends cdk.Stack {
         proxy: true,
       })
     );
+
+    // Lambda keeps logs forever by default. Thirteen months allows
+    // year-on-year reports without holding email and IP addresses for longer.
+    for (const fn of this.node.findAll()) {
+      if (fn instanceof cdk.aws_lambda_nodejs.NodejsFunction) {
+        new cdk.aws_logs.LogRetention(this, `${fn.node.id}LogRetention`, {
+          logGroupName: `/aws/lambda/${fn.functionName}`,
+          retention: cdk.aws_logs.RetentionDays.THIRTEEN_MONTHS,
+        });
+      }
+    }
   }
 }

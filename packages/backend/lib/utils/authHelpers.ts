@@ -1,4 +1,4 @@
-import { log } from './log';
+import { log, setLogUser } from './log';
 import * as jwt from 'jsonwebtoken';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { corsHeadersFromOrigin, isForeignOrigin } from './cors';
@@ -31,6 +31,7 @@ export async function getSubjectFromHeaders(
     const payload = jwt.verify(token, secret, {
       algorithms: ['HS256'],
     }) as jwt.JwtPayload;
+    if (payload.sub) setLogUser(payload.sub);
     return payload.sub || null;
   } catch (err) {
     log.warn('auth.invalid_token', 'Login token rejected', { error: err });

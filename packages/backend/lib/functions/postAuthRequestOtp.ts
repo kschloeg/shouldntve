@@ -166,15 +166,20 @@ const handle = async (event: {
 
   let email: string | null;
   let turnstileToken: unknown;
+  let attempted: unknown;
   try {
     const body = JSON.parse(event.body);
     email = normalizeEmail(body?.email);
     turnstileToken = body?.turnstileToken;
+    attempted = body?.email;
   } catch {
+    log.warn('login.request.invalid', 'Body is not JSON');
     return reply(400, 'Invalid JSON');
   }
   if (!email) {
-    log.warn('login.request.invalid', 'Missing or invalid email');
+    log.warn('login.request.invalid', 'Missing or invalid email', {
+      email: String(attempted ?? '').slice(0, 254),
+    });
     return reply(400, 'Missing or invalid email');
   }
 
@@ -196,6 +201,7 @@ const handle = async (event: {
       if (!human) {
         log.warn('login.request.turnstile.rejected', 'Bot check failed', {
           email,
+          hadToken: !!turnstileToken,
         });
         return reply(403, 'Verification failed, please try again');
       }

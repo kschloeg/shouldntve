@@ -16,6 +16,9 @@ Backend logs are one JSON object per line, written with `log` from
 log.info('login.verify.matched', 'Code matched', { email });
 ```
 
+[docs/logging.md](docs/logging.md) lists the fields and events that reports
+rely on. Update it when you add or rename one.
+
 - **Always** an `event` and a `message`. Add other fields, such as `email`, as
   needed. `level` and `requestId` are filled in for you.
 - **`event`** is lowercase words separated by dots, from the flow to the step:
@@ -29,7 +32,8 @@ log.info('login.verify.matched', 'Code matched', { email });
   `.rejected` line says which limit was hit (`cap`) and its value (`limit`).
 - **Levels:** `info` for normal steps, `warn` for refusals and limits, `error`
   for failures.
-- **Never log** codes, tokens, cookies or secrets.
+- **Never log** codes, tokens, cookies or secrets. Request headers are logged
+  from an allowlist in `log.ts`; add to it rather than logging all of them.
 
 Older `console` calls in Psychic, Polymarket and sports are turned into JSON as
 `<flow>.info` (or `.warn`, `.error`). Give them their own events when you touch

@@ -101,6 +101,9 @@ fields @timestamp, event, message, email, cap, limit
 | sort @timestamp desc
 ```
 
+Logs are kept for 13 months. For monthly reports, including with an LLM, see
+[docs/logging.md](docs/logging.md).
+
 Requests stopped by the WAF or API Gateway throttling never reach a Lambda, so
 they aren't in these logs.
 

@@ -6,8 +6,19 @@ import { format } from 'util';
  */
 type Fields = Record<string, unknown>;
 
-// A Lambda instance serves one request at a time.
-let requestId: string | undefined;
+// Added to every line of the current request. A Lambda instance serves one
+// request at a time.
+let request: {
+  requestId?: string;
+  ip?: string;
+  userAgent?: string;
+  user?: string;
+} = {};
+
+/** Record who is signed in, once the login cookie has been verified. */
+export function setLogUser(user: string) {
+  request.user = user;
+}
 
 /** Where lines go. stdout avoids Lambda's text prefix, which isn't JSON. */
 export const sink = {
@@ -15,7 +26,8 @@ export const sink = {
 };
 
 function write(level: string, event: string, message: string, fields: Fields) {
-  const line = { level, event, message, requestId, ...fields };
+  const time = new Date().toISOString();
+  const line = { time, level, event, message, ...request, ...fields };
   sink.write(
     JSON.stringify(line, (_key, value) =>
       value instanceof Error
@@ -58,6 +70,42 @@ function captureConsole(flow: string) {
   };
 }
 
+// An allowlist, so cookies and authorization headers can't slip in.
+const LOGGED_HEADERS = [
+  'accept',
+  'accept-language',
+  'cloudfront-viewer-country',
+  'content-type',
+  'host',
+  'origin',
+  'referer',
+  'sec-fetch-site',
+  'x-forwarded-for',
+];
+
+// Callers choose these values, so cap how much of each is kept.
+const clip = (value: unknown) => String(value).slice(0, 500);
+
+/** What a request looked like, for spotting attacks. */
+function requestDetails(event: any) {
+  const headers: Record<string, string> = {};
+  let hasLoginCookie = false;
+  for (const [name, value] of Object.entries(event?.headers ?? {})) {
+    const key = name.toLowerCase();
+    if (LOGGED_HEADERS.includes(key)) headers[key] = clip(value);
+    if (key === 'cookie') hasLoginCookie = String(value).includes('auth_token=');
+  }
+  const query = event?.queryStringParameters;
+  return {
+    method: event?.httpMethod,
+    path: event?.path && clip(event.path),
+    query: query ? clip(JSON.stringify(query)) : undefined,
+    bodyLength: event?.body?.length,
+    headers,
+    hasLoginCookie,
+  };
+}
+
 /** Logs `<flow>.start` and `<flow>.end` around every invocation. */
 export function withLogging<A extends unknown[], R>(
   flow: string,
@@ -65,13 +113,15 @@ export function withLogging<A extends unknown[], R>(
 ) {
   return async (...args: A): Promise<Awaited<R>> => {
     const [event, context] = args as any[];
-    requestId = context?.awsRequestId ?? event?.requestContext?.requestId;
+    const identity = event?.requestContext?.identity;
+    request = {
+      requestId: context?.awsRequestId ?? event?.requestContext?.requestId,
+      ip: identity?.sourceIp,
+      userAgent: identity?.userAgent?.slice(0, 300),
+    };
     const started = Date.now();
     const release = captureConsole(flow);
-    log.info(`${flow}.start`, 'Request started', {
-      method: event?.httpMethod,
-      path: event?.path,
-    });
+    log.info(`${flow}.start`, 'Request started', requestDetails(event));
     try {
       const result = await handler(...args);
       const statusCode = (result as { statusCode?: number })?.statusCode;

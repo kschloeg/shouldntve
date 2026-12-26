@@ -902,6 +902,97 @@ export class BackendStack extends cdk.Stack {
       })
     );
 
+    // Usage and security report, emailed every 14 days and on demand.
+    const reportEmail = process.env.REPORT_EMAIL?.trim() || '';
+    // Every function so far; the report itself is left out.
+    const reportLogGroups = this.node
+      .findAll()
+      .filter(
+        (c): c is cdk.aws_lambda_nodejs.NodejsFunction =>
+          c instanceof cdk.aws_lambda_nodejs.NodejsFunction
+      )
+      .map((fn) => `/aws/lambda/${fn.functionName}`);
+
+    const sendReport = new cdk.aws_lambda_nodejs.NodejsFunction(
+      this,
+      'SendReport',
+      {
+        entry: join(__dirname, 'reports', 'functions', 'sendReport.ts'),
+        handler: 'handler',
+        environment: {
+          REPORT_EMAIL: reportEmail,
+          REPORT_LOG_GROUPS: cdk.Fn.join(',', reportLogGroups),
+          SES_FROM_ADDRESS: env.SES_FROM_ADDRESS,
+        },
+        bundling: { minify: true, externalModules: ['@aws-sdk/*'] },
+        runtime: cdk.aws_lambda.Runtime.NODEJS_24_X,
+        timeout: cdk.Duration.minutes(5),
+        memorySize: 512,
+        // A retry after a late failure could email the report twice.
+        retryAttempts: 0,
+      }
+    );
+    sendReport.addToRolePolicy(
+      new cdk.aws_iam.PolicyStatement({
+        actions: ['logs:FilterLogEvents'],
+        resources: reportLogGroups.map((name) =>
+          this.formatArn({
+            service: 'logs',
+            resource: 'log-group',
+            resourceName: `${name}:*`,
+            arnFormat: cdk.ArnFormat.COLON_RESOURCE_NAME,
+          })
+        ),
+      })
+    );
+    sendReport.addToRolePolicy(
+      new cdk.aws_iam.PolicyStatement({
+        actions: ['ses:SendEmail'],
+        resources: ['*'],
+      })
+    );
+
+    new cdk.aws_events.Rule(this, 'ReportRule', {
+      enabled: reportEmail !== '',
+      schedule: cdk.aws_events.Schedule.rate(cdk.Duration.days(14)),
+      description: 'Email the usage and security report',
+      targets: [new cdk.aws_events_targets.LambdaFunction(sendReport)],
+    });
+
+    const postReportTrigger = new cdk.aws_lambda_nodejs.NodejsFunction(
+      this,
+      'TriggerReport',
+      {
+        entry: join(__dirname, 'reports', 'functions', 'postReportTrigger.ts'),
+        handler: 'handler',
+        environment: {
+          JWT_SECRET_ARN: jwtSecret.secretArn,
+          FRONTEND_ORIGIN: frontendOrigin,
+          REPORT_EMAIL: reportEmail,
+          REPORT_LAMBDA_ARN: sendReport.functionArn,
+        },
+        bundling: { minify: true, externalModules: ['@aws-sdk/*'] },
+        runtime: cdk.aws_lambda.Runtime.NODEJS_24_X,
+      }
+    );
+    withRoles(postReportTrigger);
+    jwtSecret.grantRead(postReportTrigger);
+    sendReport.grantInvoke(postReportTrigger);
+
+    const reportSendResource = api.root.addResource('reports').addResource('send');
+    reportSendResource.addCorsPreflight({
+      allowOrigins: [frontendOrigin],
+      allowMethods: cdk.aws_apigateway.Cors.ALL_METHODS,
+      allowHeaders: cdk.aws_apigateway.Cors.DEFAULT_HEADERS,
+      allowCredentials: true,
+    });
+    reportSendResource.addMethod(
+      'POST',
+      new cdk.aws_apigateway.LambdaIntegration(postReportTrigger, {
+        proxy: true,
+      })
+    );
+
     // Lambda keeps logs forever by default. Thirteen months allows
     // year-on-year reports without holding email and IP addresses for longer.
     for (const fn of this.node.findAll()) {

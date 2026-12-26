@@ -2,6 +2,13 @@
 
 The backend writes one JSON object per line to CloudWatch, kept for 13 months.
 
+## Emailed report
+
+Every 14 days, and from the Users page, a summary is emailed to `REPORT_EMAIL`.
+The counting is in
+`packages/backend/lib/reports/utils/reportStats.ts`; change it when you add or
+rename an event it should include.
+
 ## Get a month of logs
 
 With your AWS account signed in, from `packages/backend`:
@@ -98,7 +105,8 @@ It costs extra and records only from then on.
 `login.request`, `login.verify`, `logout`, `session.check`, `users.list`,
 `users.create`, `users.update`, `users.role`, `psychic.create`, `psychic.get`,
 `psychic.list`, `psychic.predict`, `psychic.reveal`, `psychic.delete`,
-`psychic.test`, `polymarket.search`, `sports.trigger`, `sports.daily`.
+`psychic.test`, `polymarket.search`, `sports.trigger`, `sports.daily`,
+`report.trigger`, `report.send`.
 
 Other events: `auth.rejected` (not signed in, or role too low),
 `auth.invalid_token`, `users.role.changed`.

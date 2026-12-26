@@ -15,6 +15,7 @@ function signedIn(role: string) {
     if (init?.method === 'PUT') {
       sent.push({ url, body: JSON.parse(String(init.body)) });
     }
+    if (init?.method === 'POST') sent.push({ url, body: null });
     const body = String(url).endsWith('/protected')
       ? { sub: 'a@example.com', role }
       : users;
@@ -59,9 +60,21 @@ test('admins see the sports button and can change roles', async () => {
   ]);
 });
 
+test('admins can email the usage report', async () => {
+  await signedIn('admin');
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Email Usage Report' })
+  );
+  await screen.findByText('Report is on its way to your inbox');
+  expect(sent).toEqual([{ url: 'https://api.test/reports/send', body: null }]);
+});
+
 test('members see neither', async () => {
   await signedIn('member');
   await screen.findByText('b@example.com');
   expect(button()).toBeNull();
+  expect(
+    screen.queryByRole('button', { name: 'Email Usage Report' })
+  ).toBeNull();
   expect(screen.queryByLabelText('Role for b@example.com')).toBeNull();
 });

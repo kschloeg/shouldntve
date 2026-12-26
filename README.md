@@ -23,6 +23,7 @@ variable is empty):
 | `API_SPORTS_KEY`         | yes      | Sports scores                          |
 | `FRONTEND_ORIGIN`        | no       | CORS origin (default `https://shouldntve.com`) |
 | `AUTH_ALLOWED_EMAILS`    | no       | Comma-separated emails allowed to sign in (empty: anyone) |
+| `MAX_NEW_ACCOUNTS_PER_MONTH` | no | New accounts per calendar month, UTC (default 50; 0 closes sign-ups). Admins are exempt |
 | `ADMIN_EMAILS`           | no       | Comma-separated permanent admins. See Access below |
 | `PSYCHIC_DAILY_LIMIT_PER_USER` | no | Claude calls, and new predictions, per user per day (default 20) |
 | `PSYCHIC_DAILY_LIMIT_TOTAL` | no | The same across all non-admin users (default 200) |

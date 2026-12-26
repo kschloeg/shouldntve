@@ -1,6 +1,7 @@
 import {
   DynamoDBClient,
   DeleteItemCommand,
+  GetItemCommand,
   UpdateItemCommand,
 } from '@aws-sdk/client-dynamodb';
 import * as crypto from 'crypto';
@@ -17,6 +18,7 @@ import {
   hashOtp,
 } from '../utils/otp';
 import { getSecret } from '../utils/secrets';
+import { isAdmin } from '../utils/admins';
 
 const ddb = new DynamoDBClient({});
 
@@ -73,6 +75,54 @@ async function consume(challengeId: string) {
         TableName: tableName,
         Key: challengeKey(challengeId),
         ConditionExpression: 'attribute_exists(PK)',
+      })
+    );
+    return true;
+  } catch (err) {
+    if (isConditionFailure(err)) return false;
+    throw err;
+  }
+}
+
+/** Anything but a whole number, 0 or more, means the default. */
+function maxNewAccountsPerMonth() {
+  const value = process.env.MAX_NEW_ACCOUNTS_PER_MONTH?.trim();
+  return value && /^\d+$/.test(value) ? Number(value) : 50;
+}
+
+/**
+ * A first sign-in creates an account, and only so many are allowed each (UTC)
+ * month. Existing users and ADMIN_EMAILS are never turned away.
+ */
+async function maySignIn(email: string) {
+  if (!usersTable || isAdmin(email)) return true;
+  const existing = await ddb.send(
+    new GetItemCommand({
+      TableName: usersTable,
+      Key: { PK: { S: 'USER' }, SK: { S: email } },
+      ConsistentRead: true,
+    })
+  );
+  if (existing.Item) return true;
+
+  const max = maxNewAccountsPerMonth();
+  if (max === 0) return false;
+  try {
+    await ddb.send(
+      new UpdateItemCommand({
+        TableName: tableName,
+        Key: {
+          PK: { S: `ACCOUNTS#${new Date().toISOString().slice(0, 7)}` },
+          SK: { S: 'NEW' },
+        },
+        UpdateExpression: 'ADD #u :one SET #e = :exp',
+        ConditionExpression: 'attribute_not_exists(#u) OR #u < :max',
+        ExpressionAttributeNames: { '#u': 'used', '#e': 'expiresAt' },
+        ExpressionAttributeValues: {
+          ':one': { N: '1' },
+          ':max': { N: String(max) },
+          ':exp': { N: String(Math.floor(Date.now() / 1000) + 40 * 86400) },
+        },
       })
     );
     return true;
@@ -161,6 +211,13 @@ export const handler = async (event: {
 
     if (!(await consume(challengeId))) {
       return reply(401, 'Invalid or expired code');
+    }
+
+    // Checked only after the code is proven, so it reveals nothing about
+    // which addresses already have accounts.
+    if (!(await maySignIn(challenge.email))) {
+      console.info('Monthly new account limit reached');
+      return reply(403, 'New sign-ups are closed for this month');
     }
 
     await recordLogin(challenge.email);

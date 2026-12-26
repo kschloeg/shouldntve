@@ -84,6 +84,9 @@ export default function Layout({ children }: Props) {
         >
           <List>
             <ListItem button onClick={() => navigate('/')}>
+              <ListItemText primary="Home" />
+            </ListItem>
+            <ListItem button onClick={() => navigate('/users')}>
               <ListItemText primary="Users" />
             </ListItem>
             {atLeast(role, 'member') && (

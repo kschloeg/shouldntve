@@ -12,9 +12,16 @@ import { useNavigate } from 'react-router-dom';
 
 // Kept in sessionStorage so a reload (e.g. after checking mail) doesn't lose it.
 const CHALLENGE_KEY = 'otpChallengeId';
+const EMAIL_KEY = 'otpEmail';
 
 export default function LoginPage() {
-  const [authEmail, setAuthEmail] = React.useState('');
+  const [authEmail, setAuthEmail] = React.useState(
+    () => sessionStorage.getItem(EMAIL_KEY) ?? ''
+  );
+  // A code only works for the address it went to, so lock the field once sent.
+  const [codeSent, setCodeSent] = React.useState(
+    () => !!sessionStorage.getItem(CHALLENGE_KEY)
+  );
   const [otpCode, setOtpCode] = React.useState('');
   const [requestingOtp, setRequestingOtp] = React.useState(false);
   const [verifyingOtp, setVerifyingOtp] = React.useState(false);
@@ -41,6 +48,8 @@ export default function LoginPage() {
       }
       const { challengeId } = await res.json();
       sessionStorage.setItem(CHALLENGE_KEY, challengeId);
+      sessionStorage.setItem(EMAIL_KEY, authEmail);
+      setCodeSent(true);
       showSnackbar?.('OTP requested — check your email', 'success');
     } catch (e) {
       console.error('requestOtp error', e);
@@ -51,6 +60,14 @@ export default function LoginPage() {
       setTurnstileToken('');
       setTurnstileRound((n) => n + 1);
     }
+  };
+
+  const changeEmail = () => {
+    sessionStorage.removeItem(CHALLENGE_KEY);
+    sessionStorage.removeItem(EMAIL_KEY);
+    setCodeSent(false);
+    setAuthEmail('');
+    setOtpCode('');
   };
 
   const verifyOtp = async () => {
@@ -72,6 +89,7 @@ export default function LoginPage() {
         return;
       }
       sessionStorage.removeItem(CHALLENGE_KEY);
+      sessionStorage.removeItem(EMAIL_KEY);
       showSnackbar?.('Verified — redirecting...', 'success');
       setAuthEmail('');
       setOtpCode('');
@@ -97,8 +115,16 @@ export default function LoginPage() {
             placeholder="you@example.com"
             value={authEmail}
             onChange={(e) => setAuthEmail(e.target.value)}
+            disabled={codeSent}
             sx={{ mb: 1 }}
           />
+          {codeSent && (
+            <Box sx={{ mb: 1 }}>
+              <Button size="small" onClick={changeEmail}>
+                Use a different email
+              </Button>
+            </Box>
+          )}
           {siteKey && (
             <Turnstile
               key={turnstileRound}

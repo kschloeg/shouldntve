@@ -83,3 +83,26 @@ test('verifying before requesting a code calls nothing', async () => {
   await screen.findByText('Request a code first');
   expect(sentTo('/auth/verify-otp')).toEqual([]);
 });
+
+test('locks the email once a code is sent, until you choose another', async () => {
+  renderPage();
+  const email = () =>
+    screen.getByPlaceholderText<HTMLInputElement>('you@example.com');
+  type('you@example.com', 'a@example.com');
+  click('Request OTP via Email');
+  await screen.findByText(/check your email/);
+  expect(email().disabled).toBe(true);
+
+  // Still locked after a reload.
+  cleanup();
+  renderPage();
+  expect(email().disabled).toBe(true);
+  expect(email().value).toBe('a@example.com');
+
+  click('Use a different email');
+  expect(email().disabled).toBe(false);
+  expect(email().value).toBe('');
+  type('123456', '111111');
+  click('Verify OTP');
+  await screen.findByText('Request a code first');
+});

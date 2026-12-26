@@ -81,6 +81,18 @@ strangers, and large files are counted more reliably by a script.
 sent, so don't trust them alone. A rejected verify with no `email` has a
 `challengeId`; find it on `login.request.sent`. A made-up one won't be there.
 
+## Requests the firewall blocked
+
+These aren't in the export. WAF and API Gateway access logs are left off to save
+money. The firewall (`AuthWebAcl`, production only, in `us-east-1`) still keeps
+metrics and samples of requests from the last three hours: in the AWS console,
+open **WAF**, select its web ACL and look at the traffic overview and sampled
+requests. So check soon after noticing something.
+
+It blocks an IP making more than 50 `/auth/` requests in five minutes. If that
+isn't enough to investigate an attack, turning on WAF logging is the next step.
+It costs extra and records only from then on.
+
 ## Flows
 
 `login.request`, `login.verify`, `logout`, `session.check`, `users.list`,

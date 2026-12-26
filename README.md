@@ -13,7 +13,8 @@ them, so create or copy them before building. Variables set in the shell work to
 | `VITE_TURNSTILE_SITE_KEY` | Optional. Cloudflare Turnstile site key for the login page |
 
 `packages/backend/.env` (`cdk synth`, `diff` and `deploy` fail if a required
-variable is empty):
+variable is empty). `packages/backend/.env.example` lists them all
+for copying:
 
 | Variable                 | Required | Used for                               |
 | ------------------------ | -------- | -------------------------------------- |

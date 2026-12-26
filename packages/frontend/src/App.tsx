@@ -1,5 +1,6 @@
 import { Routes, Route } from 'react-router-dom';
 import LoginPage from './components/LoginPage';
+import HomePage from './components/HomePage';
 import MainPage from './components/MainPage';
 import PolymarketPage from './components/PolymarketPage';
 import PsychicPage from './components/PsychicPage';
@@ -14,8 +15,9 @@ function App() {
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/support" element={<SupportPage />} />
+        <Route path="/" element={<HomePage />} />
         <Route
-          path="/"
+          path="/users"
           element={
             <ProtectedRoute>
               <MainPage />

@@ -22,9 +22,14 @@ Object.assign(process.env, {
   API_SPORTS_KEY: 'x',
 });
 
+// Stored roles; anyone not listed is a new sign-up, so a guest.
+const roles: Record<string, string> = {};
 jest
   .spyOn(DynamoDBClient.prototype, 'send')
-  .mockImplementation((async () => ({})) as any);
+  .mockImplementation((async ({ input }: any) => {
+    const role = roles[input.Key?.SK.S];
+    return { Item: role && { role: { S: role } } };
+  }) as any);
 jest
   .spyOn(SecretsManagerClient.prototype, 'send')
   .mockImplementation((async () => ({
@@ -86,10 +91,42 @@ test('nothing is sent without REPORT_EMAIL', async () => {
 });
 
 test('only admins can send it on demand', async () => {
-  expect((await trigger(as('someone@example.com'))).statusCode).toBe(403);
+  roles['member@example.com'] = 'member';
+  roles['blocked@example.com'] = 'blocked';
+  roles['appointed@example.com'] = 'admin';
+  const forged = jwt.sign({ sub: 'boss@example.com' }, 'guessed-secret');
+  const boss = as('boss@example.com');
+
+  const refused: [object, number][] = [
+    [{ headers: {} }, 401],
+    [{ headers: { cookie: `auth_token=${forged}` } }, 401],
+    // Another website making an admin's browser send the request.
+    [{ headers: { ...boss.headers, origin: 'https://evil.example' } }, 401],
+    [as('guest@example.com'), 403],
+    [as('member@example.com'), 403],
+    [as('blocked@example.com'), 403],
+  ];
+  for (const [request, status] of refused) {
+    expect((await trigger(request)).statusCode).toBe(status);
+  }
   expect(invoke).not.toHaveBeenCalled();
-  expect((await trigger(as('boss@example.com'))).statusCode).toBe(200);
-  expect(invoke).toHaveBeenCalledTimes(1);
+
+  expect((await trigger(boss)).statusCode).toBe(200);
+  expect((await trigger(as('appointed@example.com'))).statusCode).toBe(200);
+  expect(invoke).toHaveBeenCalledTimes(2);
+});
+
+test('the API reaches the report only through that admin check', () => {
+  const { BackendStack } = require('../lib/backend-stack');
+  const template = Template.fromStack(
+    new BackendStack(new cdk.App(), 'ReportApiStack')
+  );
+  const integrations = Object.values<any>(
+    template.findResources('AWS::ApiGateway::Method')
+  ).map((method) => JSON.stringify(method.Properties.Integration));
+
+  expect(integrations.some((i) => i.includes('TriggerReport'))).toBe(true);
+  expect(integrations.some((i) => i.includes('SendReport'))).toBe(false);
 });
 
 test('counts usage, logins, limits and hacking signs', () => {

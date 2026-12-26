@@ -29,9 +29,18 @@ export default function LoginPage() {
   const [turnstileToken, setTurnstileToken] = React.useState('');
   const [turnstileRound, setTurnstileRound] = React.useState(0);
 
-  const { requestOtp: authRequestOtp, verifyOtp: authVerifyOtp } = useAuth();
+  const {
+    subject,
+    requestOtp: authRequestOtp,
+    verifyOtp: authVerifyOtp,
+  } = useAuth();
   const showSnackbar = useSnackbar();
   const navigate = useNavigate();
+
+  // Nothing to do here when already signed in.
+  React.useEffect(() => {
+    if (subject) navigate('/', { replace: true });
+  }, [subject, navigate]);
 
   const requestOtp = async () => {
     try {

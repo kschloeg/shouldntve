@@ -41,6 +41,10 @@ export class BackendStack extends cdk.Stack {
     // limits each client IP, so one source can't use up the whole allowance.
     const api = new cdk.aws_apigateway.RestApi(this, 'RestApi', {
       deployOptions: {
+        // Every other method. Without this the only ceiling is the account's
+        // default of 10,000 requests a second, all of it billable.
+        throttlingRateLimit: 10,
+        throttlingBurstLimit: 20,
         methodOptions: {
           '/auth/request-otp/POST': {
             throttlingRateLimit: 2,
@@ -306,6 +310,9 @@ export class BackendStack extends cdk.Stack {
         environment: {
           TABLE_NAME_OTPS: otpTable.tableName,
           USERS_TABLE: table.tableName,
+          ADMIN_EMAILS: process.env.ADMIN_EMAILS || '',
+          MAX_NEW_ACCOUNTS_PER_MONTH:
+            process.env.MAX_NEW_ACCOUNTS_PER_MONTH || '',
           OTP_SECRET_ARN: otpSecret.secretArn,
           JWT_SECRET_ARN: jwtSecret.secretArn,
           FRONTEND_ORIGIN: frontendOrigin,

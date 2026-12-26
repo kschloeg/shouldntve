@@ -1,6 +1,7 @@
+import { withLogging } from '../utils/log';
 import { getRequestOrigin, corsHeadersFromOrigin } from '../utils/cors';
 
-export const handler = async (event: {
+const handle = async (event: {
   headers?: Record<string, string>;
   body?: string;
 }) => {
@@ -17,3 +18,5 @@ export const handler = async (event: {
     body: JSON.stringify({ message: 'signed out' }),
   };
 };
+
+export const handler = withLogging('logout', handle);

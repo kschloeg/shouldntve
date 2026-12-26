@@ -1,3 +1,5 @@
+import { log } from './log';
+
 const SITEVERIFY_URL =
   'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 
@@ -29,7 +31,9 @@ export async function verifyTurnstile(
     'error-codes'?: string[];
   };
   if (!result.success) {
-    console.info('Turnstile rejected a token', result['error-codes']);
+    log.warn('login.request.turnstile.errors', 'Turnstile rejected a token', {
+      errorCodes: result['error-codes'],
+    });
   }
   return result.success === true;
 }

@@ -1,3 +1,4 @@
+import { withLogging } from '../utils/log';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { DynamoDBClient, UpdateItemCommand } from '@aws-sdk/client-dynamodb';
 import { getRequestOrigin, corsHeadersFromOrigin } from '../utils/cors';
@@ -12,7 +13,7 @@ export interface User {
   phone?: string;
 }
 
-export const handler = async (event: {
+const handle = async (event: {
   body: string;
   headers?: Record<string, string>;
 }): Promise<{
@@ -93,3 +94,5 @@ export const handler = async (event: {
     };
   }
 };
+
+export const handler = withLogging('users.create', handle);

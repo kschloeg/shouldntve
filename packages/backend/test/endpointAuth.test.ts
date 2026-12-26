@@ -106,9 +106,11 @@ test('POST /users lets an admin write any record', async () => {
 
 test('psychic test does not log the auth cookie', async () => {
   const headers = as('a@example.com');
+  const { sink } = require('../lib/utils/log');
+  const lines = jest.spyOn(sink, 'write').mockImplementation(() => {});
   await psychicTest({ headers });
-  expect(logs).toHaveBeenCalled();
-  expect(JSON.stringify(logs.mock.calls)).not.toContain('auth_token');
+  expect(lines).toHaveBeenCalled();
+  expect(JSON.stringify(lines.mock.calls)).not.toContain('auth_token');
 });
 
 test('Lambdas behind a login can read the JWT secret', () => {

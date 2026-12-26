@@ -1,3 +1,4 @@
+import { log } from './log';
 import * as jwt from 'jsonwebtoken';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { corsHeadersFromOrigin, isForeignOrigin } from './cors';
@@ -32,7 +33,7 @@ export async function getSubjectFromHeaders(
     }) as jwt.JwtPayload;
     return payload.sub || null;
   } catch (err) {
-    console.error('auth: invalid token', err);
+    log.warn('auth.invalid_token', 'Login token rejected', { error: err });
     return null;
   }
 }
@@ -64,16 +65,29 @@ export async function requireRole(
   });
 
   const subject = await getSubjectFromHeaders(headers);
-  if (!subject) return deny(401, 'Unauthorized');
+  if (!subject) {
+    log.info('auth.rejected', 'Not signed in', { required: minimum });
+    return deny(401, 'Unauthorized');
+  }
 
   let role: Role;
   try {
     role = await getRole(subject);
   } catch (err) {
-    console.error('auth: could not read role', err);
+    log.error('auth.role_read_failed', 'Could not read role', {
+      email: subject,
+      error: err,
+    });
     return deny(500, 'Internal server error');
   }
-  if (!atLeast(role, minimum)) return deny(403, 'Forbidden');
+  if (!atLeast(role, minimum)) {
+    log.warn('auth.rejected', 'Role too low', {
+      email: subject,
+      role,
+      required: minimum,
+    });
+    return deny(403, 'Forbidden');
+  }
 
   return { authorized: true, subject, role };
 }

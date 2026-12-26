@@ -1,8 +1,9 @@
+import { withLogging } from '../utils/log';
 import { getSubjectFromHeaders } from '../utils/authHelpers';
 import { getRequestOrigin, corsHeadersFromOrigin } from '../utils/cors';
 import { getRole } from '../utils/roles';
 
-export const handler = async (event: { headers?: Record<string, string> }) => {
+const handle = async (event: { headers?: Record<string, string> }) => {
   const headers = event.headers || {};
   const origin = getRequestOrigin(headers);
 
@@ -21,3 +22,5 @@ export const handler = async (event: { headers?: Record<string, string> }) => {
     headers: { ...corsHeadersFromOrigin(origin, 'application/json') },
   };
 };
+
+export const handler = withLogging('session.check', handle);

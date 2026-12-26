@@ -1,3 +1,4 @@
+import { withLogging } from '../../utils/log';
 import { APIGatewayProxyEvent, APIGatewayProxyResult } from 'aws-lambda';
 import { PredictionStore } from '../services/predictionStore';
 import { corsHeadersFromOrigin, getRequestOrigin } from '../../utils/cors';
@@ -9,7 +10,7 @@ import { canManage } from '../../utils/access';
  *
  * Deletes a prediction from the database.
  */
-export const handler = async (
+const handle = async (
   event: APIGatewayProxyEvent
 ): Promise<APIGatewayProxyResult> => {
   console.log('Deleting psychic prediction');
@@ -69,3 +70,5 @@ export const handler = async (
     };
   }
 };
+
+export const handler = withLogging('psychic.delete', handle);

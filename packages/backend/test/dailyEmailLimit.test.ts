@@ -13,12 +13,22 @@ Object.assign(process.env, {
 });
 
 const days = new Map<string, Set<string>>();
+const cooldowns = new Map<string, number>();
 
 jest
   .spyOn(DynamoDBClient.prototype, 'send')
   .mockImplementation((async ({ input }: any) => {
     if (input.Item?.otpHash) challenge = input.Item;
     const key: string | undefined = input.Key?.PK.S;
+    if (input.Item?.SK.S === 'SEND#COOLDOWN') {
+      const address = input.Item.PK.S;
+      if ((cooldowns.get(address) ?? 0) > Date.now()) {
+        throw Object.assign(new Error('too soon'), {
+          name: 'ConditionalCheckFailedException',
+        });
+      }
+      cooldowns.set(address, Date.now() + 60_000);
+    }
     if (key?.startsWith('CHALLENGE#') && input.UpdateExpression) {
       return { Attributes: challenge };
     }
@@ -57,6 +67,11 @@ jest.spyOn(console, 'warn').mockImplementation(() => {});
 jest.useFakeTimers({ now: Date.UTC(2027, 0, 15) });
 
 const { handler } = require('../lib/functions/postAuthRequestOtp');
+const { sink } = require('../lib/utils/log');
+
+const lines: any[] = [];
+sink.write = (line: string) => void lines.push(JSON.parse(line));
+const events = () => lines.map((line) => line.event);
 
 const { handler: verify } = require('../lib/functions/postAuthVerifyOtp');
 
@@ -78,6 +93,7 @@ const request = async (email: string) =>
 
 beforeEach(() => {
   days.clear();
+  cooldowns.clear();
   ses.mockClear();
   jest.setSystemTime(Date.UTC(2027, 0, 15));
 });
@@ -128,4 +144,56 @@ test('admins can still get a code after the limit is reached', async () => {
   await request('b@example.com');
   expect(await request('boss@example.com')).toBe(200);
   expect(ses).toHaveBeenCalledTimes(3);
+});
+
+test('the log follows a login from start to end', async () => {
+  lines.length = 0;
+  await request('a@example.com');
+  await signIn();
+
+  expect(events()).toEqual([
+    'login.request.start',
+    'login.request.cap_check',
+    'login.request.cap_check.passed',
+    'login.request.sent',
+    'login.request.end',
+    'login.verify.start',
+    'login.verify.check',
+    'login.verify.cap_check',
+    'login.verify.cap_check.passed',
+    'login.verify.matched',
+    'login.verify.succeeded',
+    'login.verify.end',
+  ]);
+  for (const line of lines) expect(line.message).toBeTruthy();
+
+  // Neither the code nor the session token is ever written.
+  const code = (ses.mock.calls.at(-1)![0] as any).input.Message.Body.Text.Data;
+  const text = JSON.stringify(lines);
+  expect(text).not.toContain(code.match(/\d{6}/)[0]);
+  expect(text).not.toContain('auth_token');
+});
+
+test('a limit that is hit says which one', async () => {
+  await request('a@example.com');
+  lines.length = 0;
+  await request('a@example.com');
+  await request('b@example.com');
+  await request('c@example.com');
+
+  const rejected = lines.filter(
+    (line) => line.event === 'login.request.cap_check.rejected'
+  );
+  expect(rejected).toEqual([
+    expect.objectContaining({
+      level: 'warn',
+      email: 'a@example.com',
+      cap: 'cooldown',
+    }),
+    expect.objectContaining({
+      email: 'c@example.com',
+      cap: 'failed_or_ignored_addresses_per_day',
+      limit: 2,
+    }),
+  ]);
 });

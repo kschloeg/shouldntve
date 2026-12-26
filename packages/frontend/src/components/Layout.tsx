@@ -59,8 +59,10 @@ export default function Layout({ children }: Props) {
               <Typography variant="body1">{subject}</Typography>
               <Button
                 color="inherit"
-                onClick={() => {
-                  void signOut();
+                onClick={async () => {
+                  // Wait for the cookie to clear, or the login page would
+                  // still see a session.
+                  await signOut();
                   navigate('/login');
                 }}
                 sx={{ ml: 2 }}
@@ -99,9 +101,11 @@ export default function Layout({ children }: Props) {
                 </ListItem>
               </>
             )}
-            <ListItem button onClick={() => navigate('/login')}>
-              <ListItemText primary="Login" />
-            </ListItem>
+            {!initializing && !subject && (
+              <ListItem button onClick={() => navigate('/login')}>
+                <ListItemText primary="Login" />
+              </ListItem>
+            )}
           </List>
         </Box>
       </Drawer>

@@ -240,6 +240,8 @@ test('the model is told who the admins are', async () => {
   expect(system).toMatch(/^Admins: .*boss@example.com/m);
   expect(system).toMatch(/^Admins: .*second@example.com/m);
   expect(system).not.toContain('friend@example.com');
+  expect(system).toContain('report only that');
+  expect(system).toContain('Nothing about what admins did');
 });
 
 test('the counted report still goes out when the model fails', async () => {

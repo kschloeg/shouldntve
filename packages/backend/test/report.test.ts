@@ -9,6 +9,7 @@ import { LambdaClient } from '@aws-sdk/client-lambda';
 import { SESClient } from '@aws-sdk/client-ses';
 import { SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 import { createSample } from '../lib/reports/utils/reportAnalysis';
+import { toHtml } from '../lib/reports/utils/reportHtml';
 import { createStats } from '../lib/reports/utils/reportStats';
 
 Object.assign(process.env, {
@@ -29,6 +30,13 @@ const roles: Record<string, string> = {};
 jest
   .spyOn(DynamoDBClient.prototype, 'send')
   .mockImplementation((async ({ input }: any) => {
+    if (input.KeyConditionExpression) {
+      return {
+        Items: Object.entries(roles)
+          .filter(([, role]) => role === 'admin')
+          .map(([email]) => ({ SK: { S: email } })),
+      };
+    }
     const role = roles[input.Key?.SK.S];
     return { Item: role && { role: { S: role } } };
   }) as any);
@@ -99,10 +107,12 @@ beforeEach(() => {
   delete process.env.REPORT_LLM_MODEL;
 });
 
-test('the report is emailed as plain text to REPORT_EMAIL', async () => {
+test('the report is emailed to REPORT_EMAIL', async () => {
   await send();
   expect(email().Destination.ToAddresses).toEqual(['reports@example.com']);
-  expect(email().Message.Body.Html).toBeUndefined();
+  const html = email().Message.Body.Html.Data;
+  expect(html).toContain('<strong>LOGINS</strong>');
+  expect(html).toContain('<em>Signs</em>');
   expect(email().Message.Body.Text.Data).toContain('Successful: 2 by 2 people');
 });
 
@@ -221,6 +231,17 @@ test("the model's observations follow the counted report", async () => {
   expect(body()).toContain('hxxp://evil.example');
 });
 
+test('the model is told who the admins are', async () => {
+  process.env.REPORT_LLM_MODEL = MODEL;
+  roles['second@example.com'] = 'admin';
+  roles['friend@example.com'] = 'member';
+  await send();
+  const system = (bedrock.mock.calls[0][0] as any).input.system[0].text;
+  expect(system).toMatch(/^Admins: .*boss@example.com/m);
+  expect(system).toMatch(/^Admins: .*second@example.com/m);
+  expect(system).not.toContain('friend@example.com');
+});
+
 test('the counted report still goes out when the model fails', async () => {
   process.env.REPORT_LLM_MODEL = MODEL;
   bedrock.mockImplementationOnce((async () => {
@@ -279,4 +300,16 @@ test('Bedrock is allowed only for the model named', () => {
 
   process.env.REPORT_LLM_MODEL = '*';
   expect(() => policies('BadModel')).toThrow('REPORT_LLM_MODEL');
+});
+
+test('nothing quoted in the report becomes markup or a header', () => {
+  const html = toHtml(
+    'title\n  <img src=x>\n  Signs',
+    "MODEL'S OBSERVATIONS\n<a href=x>click</a>\nLOGINS"
+  );
+  expect(html).not.toContain('<img');
+  expect(html).not.toContain('<a ');
+  expect(html).not.toContain('<em>');
+  expect(html).not.toContain('<strong>LOGINS');
+  expect(html).toContain('<strong>MODEL&#39;S OBSERVATIONS</strong>');
 });

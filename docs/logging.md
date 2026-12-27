@@ -7,11 +7,14 @@ The backend writes one JSON object per line to CloudWatch, kept for 13 months.
 Every 14 days, and from the Users page, a summary is emailed to `REPORT_EMAIL`.
 The counting is in
 `packages/backend/lib/reports/utils/reportStats.ts`; change it when you add or
-rename an event it should include.
+rename an event it should include. Headers are bolded by `reportHtml.ts`, which
+lists them by name.
 
 With `REPORT_LLM_MODEL` set, a model's observations follow the counts
 (`reportAnalysis.ts`). It sees the newest lines that fit, warnings and errors
-first, with only the fields listed in `FIELDS` there. It logs
+first, with only the fields listed in `FIELDS` there. It is also told who the
+admins are (`ADMIN_EMAILS` and those appointed in the app) and what normal use
+looks like; update that text when the site's behavior changes. It logs
 `report.llm.start`, then `report.llm.completed`, `.declined` or `.failed`.
 
 ## Get a month of logs

@@ -970,6 +970,8 @@ export class BackendStack extends cdk.Stack {
     );
 
     if (reportModel) {
+      // The model is told who the admins are.
+      withRoles(sendReport);
       const model = reportModel.replace(/^(us|global)\./, '');
       const profile =
         model === reportModel

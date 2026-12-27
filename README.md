@@ -26,7 +26,7 @@ for copying:
 | `AUTH_ALLOWED_EMAILS`    | no       | Comma-separated emails allowed to sign in (empty: anyone) |
 | `MAX_FAILED_OR_IGNORED_UNIQUE_LOGIN_EMAILS_PER_DAY` | no | Different addresses that can be sent codes that fail or go unused, per day, UTC (default 50, at most 1000; 0 stops all codes). Admins are exempt |
 | `REPORT_EMAIL` | no | Where the usage and security report goes, comma-separated (empty: no report) |
-| `REPORT_LLM_MODEL` | no | `true` adds Claude's observations to the report, through Amazon Bedrock (default: off). See Report below |
+| `REPORT_LLM_MODEL` | no | `true` adds a model's observations to the report, through Amazon Bedrock (default: off). See Report below |
 | `MAX_NEW_ACCOUNTS_PER_MONTH` | no | New accounts per calendar month, UTC (default 50; 0 closes sign-ups). Admins are exempt |
 | `ADMIN_EMAILS`           | no       | Comma-separated permanent admins. See Access below |
 | `PSYCHIC_DAILY_LIMIT_PER_USER` | no | Claude calls, and new predictions, per user per day (default 20) |
@@ -118,23 +118,23 @@ from the Users page. Both cover the last 14 days.
 
 ### Model observations (optional)
 
-The counts are fixed rules. Set this to have Claude also read the logs and add
-a short, labelled section on what counting misses:
+The counts are fixed rules. Set this to have a model on Amazon Bedrock also
+read the logs and add a short, labelled section on what counting misses:
 
 ```
 REPORT_LLM_MODEL=true
 ```
 
-`true` means `us.anthropic.claude-opus-5-5`. You can name another Claude
-inference profile (`us.` or `global.`) instead. Leave it empty to turn it off.
+`true` means DeepSeek V3.2 (`deepseek.v3.2`). You can give another Bedrock
+model or `us.`/`global.` inference profile ID instead, for example
+`qwen.qwen3-next-80b-a3b`. Leave it empty to turn it off.
 
-- **Once per AWS account:** in the Bedrock console, open the model in the
-  playground and send a message. Anthropic may ask for use case details first,
-  and this also enables the model for the account.
+- **Access:** send the model a message in the Bedrock console playground first.
+  Claude models also need Anthropic's use case form, once per AWS account.
 - **Data:** up to 150,000 characters of log lines, with emails and IP
-  addresses, go to Bedrock in your AWS account. A `us.` profile processes them
-  in US regions. If you have turned on Bedrock model invocation logging, a copy
-  is stored there too.
+  addresses, go to Bedrock in your AWS account. A plain model ID is processed
+  in the stack's region, a `us.` profile in US regions. If you have turned on
+  Bedrock model invocation logging, a copy is stored there too.
 - **Retention:** some models, such as Claude Opus 5.6 and Fable, only run if
   you let AWS keep prompts for up to 30 days for review. The default does not.
 - **Cost:** billed by Bedrock for each report, at most about 50,000 input

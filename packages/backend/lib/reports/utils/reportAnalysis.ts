@@ -1,4 +1,7 @@
-import { AnthropicBedrock } from '@anthropic-ai/bedrock-sdk';
+import {
+  BedrockRuntimeClient,
+  ConverseCommand,
+} from '@aws-sdk/client-bedrock-runtime';
 import { log } from '../../utils/log';
 
 /** The most log text given to the model, which bounds what a report costs. */
@@ -105,42 +108,51 @@ export async function analyze(
       lines: lines.length,
       omitted,
     });
-    const client = new AnthropicBedrock({
-      timeout: 2 * 60 * 1000,
-      maxRetries: 1,
-    });
-    const reply = await client.messages.create({
-      model,
-      // Room for any thinking the model does before it answers.
-      max_tokens: 16000,
-      system: SYSTEM,
-      messages: [
-        {
-          role: 'user',
-          content: [
-            `Counted report:\n${counted}`,
-            `${lines.length} log lines follow, oldest first. ${omitted} more were left out to save space.`,
-            `<logs>\n${lines.join('\n').replace(/<\/logs/gi, '')}\n</logs>`,
-          ].join('\n\n'),
-        },
-      ],
-    });
-    const text = reply.content
-      .map((block) => (block.type === 'text' ? block.text : ''))
+    // Converse takes the same request for every model on Bedrock.
+    const client = new BedrockRuntimeClient({ maxAttempts: 2 });
+    const reply = await client.send(
+      new ConverseCommand({
+        modelId: model,
+        // Room for any thinking the model does, within DeepSeek's 8K limit.
+        inferenceConfig: { maxTokens: 8000 },
+        system: [{ text: SYSTEM }],
+        messages: [
+          {
+            role: 'user',
+            content: [
+              {
+                text: [
+                  `Counted report:\n${counted}`,
+                  `${lines.length} log lines follow, oldest first. ${omitted} more were left out to save space.`,
+                  `<logs>\n${lines.join('\n').replace(/<\/logs/gi, '')}\n</logs>`,
+                ].join('\n\n'),
+              },
+            ],
+          },
+        ],
+      }),
+      // For both tries together.
+      { abortSignal: AbortSignal.timeout(4 * 60 * 1000) }
+    );
+    const text = (reply.output?.message?.content ?? [])
+      .map((block) => block.text ?? '')
       .join('')
       .trim();
-    if (reply.stop_reason === 'refusal' || !text) {
+    const blocked =
+      reply.stopReason === 'content_filtered' ||
+      reply.stopReason === 'guardrail_intervened';
+    if (blocked || !text) {
       log.warn('report.llm.declined', 'The model gave no observations', {
-        stopReason: reply.stop_reason,
+        stopReason: reply.stopReason,
       });
       return `${heading}\nThe model gave no answer this time.`;
     }
     log.info('report.llm.completed', 'The model answered', {
-      inputTokens: reply.usage.input_tokens,
-      outputTokens: reply.usage.output_tokens,
+      inputTokens: reply.usage?.inputTokens,
+      outputTokens: reply.usage?.outputTokens,
     });
     const cut =
-      reply.stop_reason === 'max_tokens' ? '\n(Cut off at the length limit.)' : '';
+      reply.stopReason === 'max_tokens' ? '\n(Cut off at the length limit.)' : '';
     return `${heading}\n${plain(text)}${cut}`;
   } catch (err) {
     log.error('report.llm.failed', 'Could not get the model to answer', {

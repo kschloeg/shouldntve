@@ -3,8 +3,12 @@
  * can be appointed in the app; see roles.ts.
  */
 export function isAdmin(subject: string): boolean {
+  return adminEmails().includes(subject.toLowerCase());
+}
+
+export function adminEmails(): string[] {
   return (process.env.ADMIN_EMAILS || '')
     .split(',')
     .map((email) => email.trim().toLowerCase())
-    .includes(subject.toLowerCase());
+    .filter(Boolean);
 }

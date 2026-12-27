@@ -3,8 +3,11 @@ import {
   FilterLogEventsCommand,
 } from '@aws-sdk/client-cloudwatch-logs';
 import { SESClient, SendEmailCommand } from '@aws-sdk/client-ses';
+import { adminEmails } from '../../utils/admins';
 import { log, withLogging } from '../../utils/log';
+import { listAdmins } from '../../utils/roles';
 import { analyze, createSample } from '../utils/reportAnalysis';
+import { toHtml } from '../utils/reportHtml';
 import { createStats } from '../utils/reportStats';
 
 const logs = new CloudWatchLogsClient({});
@@ -73,9 +76,17 @@ const handle = async () => {
   }
 
   const from = new Date(start);
-  let body = stats.render(from, new Date(end));
+  const counted = stats.render(from, new Date(end));
+  let observations: string | undefined;
   if (model && sample) {
-    body += `\n\n${await analyze(model, body, sample)}`;
+    // Without the list, the permanent admins are still worth naming.
+    const admins = await listAdmins().catch((err) => {
+      log.warn('report.llm.admins_unavailable', 'Could not list the admins', {
+        error: (err as Error).name,
+      });
+      return adminEmails();
+    });
+    observations = await analyze(model, counted, sample, admins);
   }
   const sent = await ses.send(
     new SendEmailCommand({
@@ -85,8 +96,12 @@ const handle = async () => {
         Subject: {
           Data: `shouldntve report: last ${REPORT_DAYS} days`,
         },
-        // Plain text only: the report quotes text that strangers typed.
-        Body: { Text: { Data: body } },
+        Body: {
+          Html: { Data: toHtml(counted, observations) },
+          Text: {
+            Data: observations ? `${counted}\n\n${observations}` : counted,
+          },
+        },
       },
     })
   );

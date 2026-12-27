@@ -1,5 +1,5 @@
 import { beforeEach, expect, jest, test } from '@jest/globals';
-import { AnthropicBedrock } from '@anthropic-ai/bedrock-sdk';
+import { BedrockRuntimeClient } from '@aws-sdk/client-bedrock-runtime';
 import * as cdk from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 import * as jwt from 'jsonwebtoken';
@@ -44,18 +44,22 @@ const ses = jest
   .spyOn(SESClient.prototype, 'send')
   .mockImplementation((async () => ({ MessageId: 'id' })) as any);
 
-// The class behind client.messages, whichever copy of the SDK it came from.
-const Messages = Object.getPrototypeOf(
-  new AnthropicBedrock({ awsRegion: 'us-east-1' }).messages
-).constructor;
 const bedrock = jest
-  .spyOn(Messages.prototype, 'create')
+  .spyOn(BedrockRuntimeClient.prototype, 'send')
   .mockImplementation((async () => answer('Nothing needs attention.')) as any);
 function answer(text: string) {
   return {
-    content: [{ type: 'text', text }],
-    stop_reason: 'end_turn',
-    usage: { input_tokens: 1, output_tokens: 1 },
+    output: {
+      message: {
+        // Reasoning models send their thinking too, which isn't for the email.
+        content: [
+          { reasoningContent: { reasoningText: { text: 'thinking' } } },
+          { text },
+        ],
+      },
+    },
+    stopReason: 'end_turn',
+    usage: { inputTokens: 1, outputTokens: 1 },
   };
 }
 
@@ -191,7 +195,7 @@ test('it runs every 14 days, only when there is someone to send it to', () => {
   rule('WithoutAddress');
 });
 
-const MODEL = 'us.anthropic.claude-opus-5-5';
+const MODEL = 'deepseek.v3.2';
 const body = () => email().Message.Body.Text.Data as string;
 
 test('no model is asked unless REPORT_LLM_MODEL is set', async () => {
@@ -206,9 +210,10 @@ test("the model's observations follow the counted report", async () => {
     (async () => answer('Visit http://evil.example')) as any
   );
   await send();
-  const request = bedrock.mock.calls[0][0] as any;
-  expect(request.model).toBe(MODEL);
-  expect(request.messages[0].content).toContain('a@x.com');
+  const request = (bedrock.mock.calls[0][0] as any).input;
+  expect(request.modelId).toBe(MODEL);
+  expect(request.messages[0].content[0].text).toContain('a@x.com');
+  expect(body()).not.toContain('thinking');
   expect(body().indexOf('Successful: 2')).toBeLessThan(
     body().indexOf("MODEL'S OBSERVATIONS")
   );
@@ -256,13 +261,19 @@ test('Bedrock is allowed only for the model named', () => {
     );
   expect(policies('NoModel')).not.toContain('bedrock:');
 
-  process.env.REPORT_LLM_MODEL = MODEL;
-  const allowed = policies('WithModel');
-  expect(allowed).toContain(`inference-profile/${MODEL}`);
-  expect(allowed).toContain('foundation-model/anthropic.claude-opus-5-5');
-
   process.env.REPORT_LLM_MODEL = 'true';
-  expect(policies('JustTrue')).toContain(`inference-profile/${MODEL}`);
+  const allowed = policies('JustTrue');
+  expect(allowed).toContain(`::foundation-model/${MODEL}`);
+  expect(allowed).not.toContain('inference-profile');
+
+  // A profile needs itself as well as the model behind it.
+  process.env.REPORT_LLM_MODEL = 'us.anthropic.claude-opus-5-5';
+  const profile = policies('Profile');
+  expect(profile).toContain(
+    'inference-profile/us.anthropic.claude-opus-5-5'
+  );
+  expect(profile).toContain('foundation-model/anthropic.claude-opus-5-5');
+
   process.env.REPORT_LLM_MODEL = 'false';
   expect(policies('JustFalse')).not.toContain('bedrock:');
 

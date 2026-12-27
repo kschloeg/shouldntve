@@ -904,17 +904,19 @@ export class BackendStack extends cdk.Stack {
 
     // Usage and security report, emailed every 14 days and on demand.
     const reportEmail = process.env.REPORT_EMAIL?.trim() || '';
-    // Optional: `true`, or a Bedrock inference profile ID. Empty is off.
+    // Optional: `true`, or a Bedrock model or inference profile ID. Empty is off.
     const setting = process.env.REPORT_LLM_MODEL?.trim() || '';
     const reportModel =
       setting === 'true'
-        ? 'us.anthropic.claude-opus-5-5'
+        ? 'deepseek.v3.2'
         : setting === 'false'
           ? ''
           : setting;
-    if (reportModel && !/^(us|global)\.anthropic\.claude-[a-z0-9.:-]+$/.test(reportModel)) {
+    // A model ID (provider.name), perhaps behind a us. or global. profile.
+    const MODEL_ID = /^((us|global)\.)?[a-z0-9-]+\.[a-z0-9.:-]+$/;
+    if (reportModel && !MODEL_ID.test(reportModel)) {
       throw new Error(
-        'REPORT_LLM_MODEL must be true, false, or a Claude inference profile ID such as us.anthropic.claude-opus-5-5'
+        'REPORT_LLM_MODEL must be true, false, or a Bedrock model ID such as deepseek.v3.2'
       );
     }
     // Every function so far; the report itself is left out.
@@ -938,11 +940,9 @@ export class BackendStack extends cdk.Stack {
           SES_FROM_ADDRESS: env.SES_FROM_ADDRESS,
           REPORT_LLM_MODEL: reportModel,
         },
-        // Bundle the AWS SDK too: the Bedrock client needs parts of it that
-        // the Lambda runtime may not carry.
-        bundling: { minify: true, externalModules: [] },
+        bundling: { minify: true, externalModules: ['@aws-sdk/*'] },
         runtime: cdk.aws_lambda.Runtime.NODEJS_24_X,
-        // Reading the logs, then up to two tries of two minutes at the model.
+        // Reading the logs, then up to four minutes for the model.
         timeout: cdk.Duration.minutes(reportModel ? 10 : 5),
         memorySize: 512,
         // A retry after a late failure could email the report twice.
@@ -970,26 +970,34 @@ export class BackendStack extends cdk.Stack {
     );
 
     if (reportModel) {
-      // Calling through an inference profile needs both the profile and the
-      // model behind it, in whichever region the profile picks.
-      const profile = this.formatArn({
-        service: 'bedrock',
-        resource: 'inference-profile',
-        resourceName: reportModel,
-      });
-      sendReport.addToRolePolicy(
-        new cdk.aws_iam.PolicyStatement({
-          actions: ['bedrock:InvokeModel'],
-          resources: [profile],
-        })
-      );
+      const model = reportModel.replace(/^(us|global)\./, '');
+      const profile =
+        model === reportModel
+          ? undefined
+          : this.formatArn({
+              service: 'bedrock',
+              resource: 'inference-profile',
+              resourceName: reportModel,
+            });
+      // A profile picks the region, and needs both itself and the model
+      // behind it. A plain model ID runs in this stack's region.
+      if (profile) {
+        sendReport.addToRolePolicy(
+          new cdk.aws_iam.PolicyStatement({
+            actions: ['bedrock:InvokeModel'],
+            resources: [profile],
+          })
+        );
+      }
       sendReport.addToRolePolicy(
         new cdk.aws_iam.PolicyStatement({
           actions: ['bedrock:InvokeModel'],
           resources: [
-            `arn:${this.partition}:bedrock:*::foundation-model/${reportModel.replace(/^(us|global)\./, '')}`,
+            `arn:${this.partition}:bedrock:${profile ? '*' : this.region}::foundation-model/${model}`,
           ],
-          conditions: { StringLike: { 'bedrock:InferenceProfileArn': profile } },
+          conditions: profile
+            ? { StringLike: { 'bedrock:InferenceProfileArn': profile } }
+            : undefined,
         })
       );
     }
